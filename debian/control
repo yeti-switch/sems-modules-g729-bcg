@@ -3,11 +3,11 @@ Maintainer: Michael Furmur <m.furmur@gmail.com>
 Section: net
 Priority: optional
 Standards-Version: 3.9.2
-Build-Depends: debhelper (>= 9), libbcg729-dev, build-essential, devscripts, libsems1-dev
+Build-Depends: debhelper (>= 9), cmake (>= 3.13), build-essential, devscripts, libsems1-dev
 
 Package: sems-modules-g729-bcg
 Section: net
 Architecture: amd64
 Depends: sems, ${shlibs:Depends}, ${misc:Depends}
 Description: g729 codec for SEMS project
-	libbcg729 wrapper for SEMS
+	bcg729 wrapper for SEMS (bcg729 statically linked)
