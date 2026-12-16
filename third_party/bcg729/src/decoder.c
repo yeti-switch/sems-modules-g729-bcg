@@ -142,6 +142,21 @@ void bcg729Decoder(bcg729DecoderChannelContextStruct *decoderChannelContext, con
 	/* 1-> L1 (5 bits)             */
 	/* 2-> L2 (4 bits)             */
 	/* 3-> Gain (5 bits)           */
+	/* never read past bitStreamLength (CVE-2026-71980, and the same flaw for G.729 SID and active
+	 * frames): a payload too short for what would be read from it is handled as missing data,
+	 * - an active frame (10 bytes read) as an erased frame,
+	 * - a SID frame (2 bytes read, at least the noise level byte for a RFC3389 payload) as an
+	 *   untransmitted one: comfort noise continues with the previous parameters. */
+	if (bitStream!=NULL) {
+		uint8_t neededLength = SIDFrameFlag ? (rfc3389PayloadFlag ? 1 : 2) : 10;
+		if (bitStreamLength < neededLength) {
+			bitStream = NULL;
+			if (!SIDFrameFlag) {
+				frameErasureFlag = 1;
+			}
+		}
+	}
+
 	if (bitStream!=NULL) { /* bitStream might be null in case of frameErased (which shall be set in the appropriated flag)*/
 		if (SIDFrameFlag == 0) {
 			parametersBitStream2Array(bitStream, parameters);

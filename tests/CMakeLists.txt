@@ -4,6 +4,7 @@
 #                       variant <v> (bcg729's own test campaign), must be bit-exact;
 #                       'plain' is a build without any SIMD code paths
 #   bcg729_variants     all variants must produce output identical to base
+#   bcg729_decoder_lengths  the decoder never reads past the payload length (ASan)
 #
 # Tests of variants the CPU cannot run are reported as skipped.
 
@@ -69,6 +70,29 @@ foreach(v plain ${BCG729_VARIANTS})
 		SKIP_RETURN_CODE 77
 		RESOURCE_LOCK bcg729_patterns)
 endforeach()
+
+# payload length handling of the decoder, under AddressSanitizer when available
+include(CheckCSourceCompiles)
+set(CMAKE_REQUIRED_FLAGS "-fsanitize=address")
+set(CMAKE_REQUIRED_LINK_OPTIONS "-fsanitize=address")
+check_c_source_compiles("int main(void) { return 0; }" HAVE_ASAN)
+unset(CMAKE_REQUIRED_FLAGS)
+unset(CMAKE_REQUIRED_LINK_OPTIONS)
+add_library(bcg729_checked STATIC ${BCG729_SRCS})
+target_compile_options(bcg729_checked PRIVATE -O1 -g)
+target_compile_definitions(bcg729_checked PUBLIC BCG729_STATIC PRIVATE HAVE_CONFIG_H)
+target_include_directories(bcg729_checked
+	PUBLIC ${BCG729_DIR}/include
+	PRIVATE ${BCG729_DIR}/src ${BCG729_CONFIG_DIR})
+add_executable(bcg729_decoder_lengths decoder_lengths.c)
+target_link_libraries(bcg729_decoder_lengths bcg729_checked m)
+if(HAVE_ASAN)
+	target_compile_options(bcg729_checked PUBLIC -fsanitize=address -fno-omit-frame-pointer)
+	target_link_options(bcg729_checked PUBLIC -fsanitize=address)
+else()
+	message(WARNING "AddressSanitizer not available: bcg729_decoder_lengths only checks for crashes")
+endif()
+add_test(NAME bcg729_decoder_lengths COMMAND bcg729_decoder_lengths)
 
 add_executable(bcg729_variants_equal variants_equal.c)
 target_include_directories(bcg729_variants_equal PRIVATE ${CMAKE_SOURCE_DIR}/tools)

@@ -37,6 +37,8 @@
 
 #define G729_PAYLOAD_ID          18
 #define G729_BYTES_PER_FRAME     10
+#define G729_SID_BYTES           2  /* G.729 Annex B comfort noise frame */
+#define PCM_SAMPLES_PER_FRAME    80
 #define G729_SAMPLES_PER_FRAME   10
 #define PCM_BYTES_PER_FRAME      160
 
@@ -137,7 +139,8 @@ static int pcm16_2_g729(
         WARN("pcm16_2_g729: number of blocks should be integral (size = %u, block size = %u)", size, PCM_BYTES_PER_FRAME);
     }*/
 
-    for(x = 0; x < size; x+=PCM_BYTES_PER_FRAME){
+    /* whole frames only: a partial frame at the end would be read past the input */
+    for(x = 0; x + PCM_BYTES_PER_FRAME <= size; x+=PCM_BYTES_PER_FRAME){
         bcg729->encode(codec->enc, (int16_t *)in_buf, out_buf, &frameSize);
         in_buf += PCM_BYTES_PER_FRAME;
         out_buf += G729_BYTES_PER_FRAME;
@@ -147,36 +150,43 @@ static int pcm16_2_g729(
     return out_size;
 }
 
+/*
+ * RTP payload as in RFC 3551 4.5.6: any number of 10 byte frames, optionally
+ * followed by one 2 byte SID frame (G.729 Annex B). Each frame decodes to 80
+ * samples. Bytes not forming a frame are ignored: the decoder is never given
+ * less than a whole frame, and the output never exceeds g729_bytes2samples(size).
+ */
 static int g729_2_pcm16(
     unsigned char* out_buf, unsigned char* in_buf, unsigned int size,
     unsigned int channels, unsigned int rate, long h_codec )
 {
     struct G729_codec *codec = (struct G729_codec *) h_codec;
+    unsigned int frames = size / G729_BYTES_PER_FRAME;
+    unsigned int rest = size % G729_BYTES_PER_FRAME;
     unsigned int x, out_size = 0;
-    int framesize;
-    uint8_t isSID;
 
     if (!h_codec)
         return -1;
 
-    /*if (size % G729_BYTES_PER_FRAME != 0){
-        WARN("g729_2_pcm16: number of blocks should be integral (size = %u, block size = %u)", size, G729_BYTES_PER_FRAME);
-    }*/
-
-    for(x = 0;x < size; x+=framesize) {
-        isSID = (size - x < 8) ? 1 : 0;
-        framesize = (isSID==1) ? 2 : 10;
-        bcg729->decode(codec->dec, in_buf, size, 0, isSID, 0, (int16_t *)out_buf);
-        in_buf += framesize;
+    for (x = 0; x < frames; x++) {
+        bcg729->decode(codec->dec, in_buf, G729_BYTES_PER_FRAME, 0, 0, 0, (int16_t *)out_buf);
+        in_buf += G729_BYTES_PER_FRAME;
         out_buf += PCM_BYTES_PER_FRAME;
+        out_size += PCM_BYTES_PER_FRAME;
+    }
+
+    if (rest == G729_SID_BYTES) {
+        bcg729->decode(codec->dec, in_buf, G729_SID_BYTES, 0, 1, 0, (int16_t *)out_buf);
         out_size += PCM_BYTES_PER_FRAME;
     }
 
     return out_size;
 }
 
+/* same frame parsing as g729_2_pcm16: a trailing SID frame also gives 80 samples */
 static unsigned int g729_bytes2samples(long h_codec, unsigned int num_bytes) {
-    return  num_bytes<<3;
+    return (num_bytes / G729_BYTES_PER_FRAME) * PCM_SAMPLES_PER_FRAME
+        + ((num_bytes % G729_BYTES_PER_FRAME) == G729_SID_BYTES ? PCM_SAMPLES_PER_FRAME : 0);
 }
 
 static unsigned int g729_samples2bytes(long h_codec, unsigned int num_samples) {

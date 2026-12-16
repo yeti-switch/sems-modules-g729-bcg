@@ -46,6 +46,9 @@ subtree; `git diff 24d8436 HEAD -- third_party/bcg729` shows them against upstre
     shared by the encoder and the decoder
   - `correlateVectors` (SSE2), also used by `fixedCodebookSearch`
 - `src/findOpenLoopPitchDelay.c`: SSE2/AVX2 `getCorrelation`
+- `src/decoder.c`: `bcg729Decoder` never reads past `bitStreamLength`
+  (CVE-2026-71980, BelledonneCommunications/bcg729#23, plus the same flaw on
+  G.729 SID and active frames; not fixed upstream as of 1.1.2)
 
 Defining `BCG729_NO_SIMD` builds the plain C code paths only.
 
