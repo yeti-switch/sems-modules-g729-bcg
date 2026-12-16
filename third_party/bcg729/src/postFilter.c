@@ -217,20 +217,15 @@ void postFilter(bcg729DecoderChannelContextStruct *decoderChannelContext, word16
 	LPGammaDCoefficients[8] = MULT16_16_P15(LPCoefficients[8], GAMMA_D9);
 	LPGammaDCoefficients[9] = MULT16_16_P15(LPCoefficients[9], GAMMA_D10);
 
-	hf[0] = 4096; /* 1 in Q12 as LPGammaNCoefficients and LPGammaDCoefficient doesn't contain the first element which is 1 and past values of hf are 0 */
-	for (i=1; i<11; i++) {
-		word32_t acc = (word32_t)SSHL(LPGammaNCoefficients[i-1],12); /* LPGammaNCoefficients in Q12 -> acc in Q24 */
-		for (j=0; j<NB_LSP_COEFF && j<i; j++) { /* j<i to avoid access to negative index of hf(past values are 0 anyway) */
-			acc = MSU16_16(acc, LPGammaDCoefficients[j], hf[i-j-1]); /* LPGammaDCoefficient in Q12, hf in Q12 -> Q24 TODO: Possible overflow?? */
-		}
-		hf[i] = (word16_t)SATURATE(PSHR(acc, 12), MAXINT16); /* get result back in Q12 and saturate on 16 bits */
-	}
-	for (i=11; i<22; i++) {
-		word32_t acc = 0;
-		for (j=0; j<NB_LSP_COEFF; j++) { /* j<i to avoid access to negative index of hf(past values are 0 anyway) */
-			acc = MSU16_16(acc, LPGammaDCoefficients[j], hf[i-j-1]); /* LPGammaDCoefficient in Q12, hf in Q12 -> Q24 TODO: Possible overflow?? */
-		}
-		hf[i] = (word16_t)SATURATE(PSHR(acc, 12), MAXINT16); /* get result back in Q12 and saturate on 16 bits */
+	/* hf[i] = SATURATE(PSHR(SSHL(x[i],12) - Sum(j)LPGammaDCoefficients[j]*hf[i-j-1], 12)) with past values of hf at 0
+	 * and x = {4096 (1 in Q12), LPGammaNCoefficients[0..9], 0...}: this is synthesisFilter on 22 values
+	 * (hf[0] = PSHR(SSHL(4096,12),12) = 4096) */
+	{
+		word16_t hfInput[22] = {4096};
+		word16_t hfBuffer[NB_LSP_COEFF+22] = {0};
+		memcpy(&hfInput[1], LPGammaNCoefficients, NB_LSP_COEFF*sizeof(word16_t));
+		synthesisFilterLength(hfInput, LPGammaDCoefficients, &hfBuffer[NB_LSP_COEFF], 22);
+		memcpy(hf, &hfBuffer[NB_LSP_COEFF], 22*sizeof(word16_t));
 	}
 
 	/* hf is then used to compute k'1 spec 4.2.3 eq87: k'1 = -rh1/rh0 */

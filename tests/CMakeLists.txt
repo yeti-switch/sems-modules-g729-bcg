@@ -1,0 +1,77 @@
+# bcg729 tests, enabled with -DG729BCG_BUILD_TESTS=ON
+#
+#   bcg729_itu_<v>      ITU-T test vectors through every encoder/decoder block of
+#                       variant <v> (bcg729's own test campaign), must be bit-exact;
+#                       'plain' is a build without any SIMD code paths
+#   bcg729_variants     all variants must produce output identical to base
+#
+# Tests of variants the CPU cannot run are reported as skipped.
+
+find_package(Perl REQUIRED)
+
+# ITU-T test vectors used by bcg729 upstream, see third_party/bcg729/test/testCampaignAll.cmake
+set(PATTERNS_ZIP ${CMAKE_CURRENT_SOURCE_DIR}/bcg729-patterns-v1.1.2.zip)
+set(PATTERNS_SHA256 e63ab0f627946b56d967b220485c7c69d076a469674f14639089fe0770afc9d7)
+set(PATTERNS_DIR ${CMAKE_CURRENT_BINARY_DIR}/patterns)
+
+file(SHA256 ${PATTERNS_ZIP} sha)
+if(NOT sha STREQUAL PATTERNS_SHA256)
+	message(FATAL_ERROR "${PATTERNS_ZIP}: SHA256 mismatch (${sha})")
+endif()
+if(NOT EXISTS ${PATTERNS_DIR}/.extracted-${PATTERNS_SHA256})
+	file(REMOVE_RECURSE ${PATTERNS_DIR})
+	file(ARCHIVE_EXTRACT INPUT ${PATTERNS_ZIP} DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+	file(TOUCH ${PATTERNS_DIR}/.extracted-${PATTERNS_SHA256})
+endif()
+
+add_executable(bcg729_impl_supported impl_supported.c)
+target_link_libraries(bcg729_impl_supported bcg729_dispatch)
+
+# blocks checked by testCampaign; each needs <block>Test built from test/src
+set(ITU_BLOCKS
+	preProcessing computeLP LP2LSPConversion LSPQuantization computeWeightedSpeech
+	findOpenLoopPitchDelay adaptativeCodebookSearch computeAdaptativeCodebookGain
+	fixedCodebookSearch gainQuantization encoder
+	decodeLSP interpolateqLSPAndConvert2LP decodeAdaptativeCodeVector decodeFixedCodeVector
+	decodeGains LPSynthesisFilter postFilter postProcessing decoder CNGdecoder)
+
+set(UPSTREAM_TEST ${BCG729_DIR}/test)
+
+# 'plain': no SIMD code paths at all, checks the C fallbacks used on other architectures
+add_library(bcg729_plain STATIC ${BCG729_SRCS})
+target_compile_options(bcg729_plain PRIVATE -O3)
+target_compile_definitions(bcg729_plain PUBLIC BCG729_STATIC BCG729_NO_SIMD PRIVATE HAVE_CONFIG_H)
+target_include_directories(bcg729_plain
+	PUBLIC ${BCG729_DIR}/include
+	PRIVATE ${BCG729_DIR}/src ${BCG729_CONFIG_DIR})
+
+foreach(v plain ${BCG729_VARIANTS})
+	set(bindir ${CMAKE_CURRENT_BINARY_DIR}/itu_${v})
+	foreach(block ${ITU_BLOCKS})
+		set(t itu_${v}_${block})
+		add_executable(${t} ${UPSTREAM_TEST}/src/${block}Test.c ${UPSTREAM_TEST}/src/testUtils.c)
+		target_include_directories(${t} PRIVATE ${BCG729_DIR}/src ${BCG729_CONFIG_DIR})
+		target_compile_definitions(${t} PRIVATE HAVE_CONFIG_H)
+		target_link_libraries(${t} bcg729_${v} m)
+		set_target_properties(${t} PROPERTIES
+			OUTPUT_NAME ${block}Test
+			RUNTIME_OUTPUT_DIRECTORY ${bindir})
+	endforeach()
+	configure_file(${UPSTREAM_TEST}/testCampaign.cmake ${bindir}/testCampaign COPYONLY)
+	file(CREATE_LINK ${PATTERNS_DIR} ${bindir}/patterns SYMBOLIC)
+
+	add_test(NAME bcg729_itu_${v}
+		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/run_campaign.sh
+			$<TARGET_FILE:bcg729_impl_supported> ${v} ${PERL_EXECUTABLE}
+		WORKING_DIRECTORY ${bindir})
+	# block tests write their .out files next to the shared patterns
+	set_tests_properties(bcg729_itu_${v} PROPERTIES
+		SKIP_RETURN_CODE 77
+		RESOURCE_LOCK bcg729_patterns)
+endforeach()
+
+add_executable(bcg729_variants_equal variants_equal.c)
+target_include_directories(bcg729_variants_equal PRIVATE ${CMAKE_SOURCE_DIR}/tools)
+target_link_libraries(bcg729_variants_equal bcg729_dispatch m)
+file(GLOB SPEECH_PCM ${PATTERNS_DIR}/decoder/*.pcm)
+add_test(NAME bcg729_variants COMMAND bcg729_variants_equal ${SPEECH_PCM})

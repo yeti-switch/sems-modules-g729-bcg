@@ -33,6 +33,12 @@ jobs:
       - name: build
         run: dpkg-buildpackage -us -uc -b
 
+      - name: test
+        run: >
+          cmake -S . -B build-tests -DG729BCG_BUILD_TESTS=ON &&
+          cmake --build build-tests -j$(nproc) &&
+          ctest --test-dir build-tests --output-on-failure
+
       - uses: yeti-switch/upload-debian-pkg-action@v2
         with:
           pkgs: '../*.deb'

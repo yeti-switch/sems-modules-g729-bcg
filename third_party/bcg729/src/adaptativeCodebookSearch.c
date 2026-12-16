@@ -164,30 +164,12 @@ void adaptativeCodebookSearch(word16_t excitationVector[], int16_t *intPitchDela
 /*****************************************************************************/
 void generateAdaptativeCodebookVector(word16_t excitationVector[], int16_t intPitchDelay, int16_t fracPitchDelay)
 {
-	int n,i,j;
-	word16_t *delayedExcitationVector;
-	word16_t *b30Increased;
-	word16_t *b30Decreased;
-
 	/* fracPitchDelay is in range [-1, 1], convert it to [0,2] needed by eqA.8 */
 	fracPitchDelay = -fracPitchDelay;
 	if (fracPitchDelay <0) { /* if fracPitchDelay is 1 -> pitchDelay of int+(1/3) -> int+1-(2/3)*/
 		intPitchDelay++;
 		fracPitchDelay = 2;
 	}
-	
-	/**/
-	delayedExcitationVector = &(excitationVector[-intPitchDelay]); /* delayedExcitationVector is used to address the excitation vector at index -intPitchDelay (-k in eq40) */
-	b30Increased = &(b30[fracPitchDelay]); /* b30 increased points to b30[fracPitchDelay] : b30[t] in eq40. b30 in Q15 */
-	b30Decreased = &(b30[3-fracPitchDelay]); /* b30 decreased points to b30[-fracPitchDelay] : b30[3-t] in eq40. b30 in Q15 */
 
-
-	for (n=0; n<L_SUBFRAME; n++) {
-		word32_t acc = 0; /* acc in Q15 */
-		for (i=0, j=0; i<10; i++, j+=3) { /* j is used as a 3*i index */
-			acc = MAC16_16(acc, delayedExcitationVector[n-i], b30Increased[j]); /* WARNING: spec 3.7.1 and A.8 give an equation leading to  delayedExcitationVector[n+i] but ITU code uses delayedExcitationVector[n-i], implemented as code */
-			acc = MAC16_16(acc, delayedExcitationVector[n+1+i], b30Decreased[j]);
-		}
-		excitationVector[n] = SATURATE(PSHR(acc, 15), MAXINT16); /* acc in Q15, shift/round to unscaled value and check overflow on 16 bits */
-	}
+	interpolateExcitation(excitationVector, intPitchDelay, fracPitchDelay);
 }

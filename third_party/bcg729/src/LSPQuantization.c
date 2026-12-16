@@ -21,6 +21,7 @@
 #include "basicOperationsMacros.h"
 #include "g729FixedPointMath.h"
 #include "codebooks.h"
+#include "LSPQuantizationSIMD.h"
 
 #include "LSPQuantization.h"
 #include "string.h"
@@ -294,7 +295,9 @@ void LSPQuantization(bcg729EncoderChannelContextStruct *encoderChannelContext, w
 	for (L0=0; L0<L0_RANGE; L0++) {
 		/* compute the target Vector (l) to be quantized as in spec 3.2.4 eq23 */
 		word16_t targetVector[NB_LSP_COEFF]; /* vector to be quantized in Q13 */
+#ifndef BCG729_SIMD_LSP_SEARCH
 		word32_t meanSquareDiff = MAXINT32;
+#endif
 		word16_t quantizedVector[NB_LSP_COEFF]; /* in Q13, the current state of quantized vector */
 
 		for (i=0; i<NB_LSP_COEFF; i++) {
@@ -306,6 +309,9 @@ void LSPQuantization(bcg729EncoderChannelContextStruct *encoderChannelContext, w
 		}
 
 		/* find closest match for predictionError (minimize mean square diff) in L1 codebook */
+#ifdef BCG729_SIMD_LSP_SEARCH
+		L1index[L0] = L1CodebookSearch(targetVector);
+#else
 		for (i=0; i<L1_RANGE; i++) {
 			word32_t acc = 0;
 			for (j=0; j<NB_LSP_COEFF; j++) {
@@ -318,10 +324,15 @@ void LSPQuantization(bcg729EncoderChannelContextStruct *encoderChannelContext, w
 				L1index[L0] = i;
 			}
 		}
+#endif
 		
 		/* find the closest match in L2 wich will minimise the weighted sum of (targetVector - L1 result - L2)^2 */
 		/* using eq20, eq21 and eq23 in spec 3.2.4 -> l[i] - l^[i] = (wi - w^[i])/(1-SumMAPred[i]) but ITU code ignores this denominator */
 		/* works on the first five coefficients only */
+#ifdef BCG729_SIMD_LSP_SEARCH
+		L2index[L0] = L2L3CodebookSearch(targetVector, L1[L1index[L0]], MAPredictorSum[L0], weights, 0);
+		L3index[L0] = L2L3CodebookSearch(targetVector, L1[L1index[L0]], MAPredictorSum[L0], weights, NB_LSP_COEFF/2);
+#else
 		meanSquareDiff = MAXINT32;
 		for (i=0; i<L2_RANGE; i++) {
 			word32_t acc = 0;
@@ -356,6 +367,7 @@ void LSPQuantization(bcg729EncoderChannelContextStruct *encoderChannelContext, w
 				L3index[L0] = i;
 			}
 		}
+#endif
 
 		/* compute the quantized vector L1+L2/L3 and rearrange it as specified in spec 3.2.4(first the higher part (L2) and then the lower part (L3)) */
 		/* Note: according to the spec, the rearrangement shall be done on each candidate while looking for best match, but the ITU code does it after picking the best match and so we do */

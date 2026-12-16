@@ -20,6 +20,7 @@
 #include "typedef.h"
 #include "codecParameters.h"
 #include "basicOperationsMacros.h"
+#include "utils.h"
 
 /*****************************************************************************/
 /* LPSynthesisFilter : as decribed in spec 4.1.6 eq77                        */
@@ -33,15 +34,8 @@
 /*****************************************************************************/
 void LPSynthesisFilter (word16_t *excitationVector, word16_t *LPCoefficients, word16_t *reconstructedSpeech)
 {
-	int i;
-	/* compute excitationVector[i] - Sum0-9(LPCoefficients[j]*reconstructedSpeech[i-j]) */
-	for (i=0; i<L_SUBFRAME; i++) {
-		word32_t acc = SSHL(excitationVector[i],12); /* acc get the first term of the sum, in Q12 (excitationVector is in Q0)*/
-		int j;
-		for (j=0; j<NB_LSP_COEFF; j++) {
-			acc = MSU16_16(acc, LPCoefficients[j], reconstructedSpeech[i-j-1]);
-		}
-		reconstructedSpeech[i] = (word16_t)SATURATE(PSHR(acc, 12), MAXINT16); /* shift right acc to get it back in Q0 and check overflow on 16 bits */
-	}
+	/* compute excitationVector[i] - Sum0-9(LPCoefficients[j]*reconstructedSpeech[i-j]):
+	 * the same computation as synthesisFilter, which has the optimized implementation */
+	synthesisFilter(excitationVector, LPCoefficients, reconstructedSpeech);
 	return;
 }

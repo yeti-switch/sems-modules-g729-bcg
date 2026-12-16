@@ -22,6 +22,11 @@
 #include "codecParameters.h"
 #include "g729FixedPointMath.h"
 #include "codebooks.h"
+#include "utils.h"
+#include <string.h>
+#if defined(__SSE2__) && !defined(BCG729_NO_SIMD)
+#include <emmintrin.h>
+#endif
 
 /*****************************************************************************/
 /* insertionSort : sort an array in growing order using insertion algorithm  */
@@ -127,19 +132,80 @@ void rearrangeCoefficients(word16_t qLSP[], word16_t J)
 /*             as input and [0, 39] as output.                               */
 /*                                                                           */
 /*****************************************************************************/
+void interpolateExcitation(word16_t excitationVector[], int k, int t)
+{
+	const word16_t *u = &(excitationVector[-k]); /* u(-k) */
+	const word16_t *b30Increased = &(b30[t]); /* b30[t+3i] */
+	const word16_t *b30Decreased = &(b30[3-t]); /* b30[3-t+3i] */
+	int n, i;
+
+#if defined(__SSE2__) && !defined(BCG729_NO_SIMD)
+	/* 8 outputs at a time: they read u up to index n+7+10, which must be already
+	 * computed when it overlaps the output: n+17-k < n */
+	if (k >= 18) {
+		__m128i coefficients[10];
+		for (i=0; i<10; i++) { /* low 16 bits multiply u[n-i], high 16 bits u[n+1+i] */
+			coefficients[i] = _mm_set1_epi32((int32_t)((uint32_t)(uword16_t)b30Increased[3*i] | ((uint32_t)(uword16_t)b30Decreased[3*i] << 16)));
+		}
+		for (n=0; n<L_SUBFRAME; n+=8) {
+			__m128i accLow = _mm_setzero_si128(), accHigh = _mm_setzero_si128();
+			for (i=0; i<10; i++) {
+				__m128i a = _mm_loadu_si128((const __m128i *)&u[n-i]);
+				__m128i b = _mm_loadu_si128((const __m128i *)&u[n+1+i]);
+				accLow = _mm_add_epi32(accLow, _mm_madd_epi16(_mm_unpacklo_epi16(a, b), coefficients[i]));
+				accHigh = _mm_add_epi32(accHigh, _mm_madd_epi16(_mm_unpackhi_epi16(a, b), coefficients[i]));
+			}
+			/* PSHR(acc, 15) and SATURATE on 16 bits */
+			accLow = _mm_srai_epi32(_mm_add_epi32(accLow, _mm_set1_epi32(1<<14)), 15);
+			accHigh = _mm_srai_epi32(_mm_add_epi32(accHigh, _mm_set1_epi32(1<<14)), 15);
+			_mm_storeu_si128((__m128i *)&excitationVector[n], _mm_packs_epi32(accLow, accHigh));
+		}
+		return;
+	}
+#endif
+	for (n=0; n<L_SUBFRAME; n++) {
+		word32_t acc = 0; /* acc in Q15 */
+		for (i=0; i<10; i++) {
+			acc = MAC16_16(acc, u[n-i], b30Increased[3*i]); /* WARNING: spec 3.7.1 and A.8 give an equation leading to u[n+i] but ITU code uses u[n-i], implemented as code */
+			acc = MAC16_16(acc, u[n+1+i], b30Decreased[3*i]);
+		}
+		excitationVector[n] = SATURATE(PSHR(acc, 15), MAXINT16); /* acc in Q15, shift/round to unscaled value and check overflow on 16 bits */
+	}
+}
+
 void synthesisFilter(word16_t inputSignal[], word16_t filterCoefficients[], word16_t filteredSignal[])
 {
-	int i;
-	for (i=0; i<L_SUBFRAME; i++) {
-		word32_t acc = SSHL(inputSignal[i],12); /* acc get the first term of the sum, in Q12 (inputSignal is in Q0)*/
-		int j;
-		for (j=0; j<NB_LSP_COEFF; j++) {
-			acc = MSU16_16(acc, filterCoefficients[j], filteredSignal[i-j-1]); /* filterCoefficients in Q12 and signal in Q0 -> acc in Q12 */
-		}
-		filteredSignal[i] = (word16_t)SATURATE(PSHR(acc, 12), MAXINT16); /* shift right acc to get it back in Q0 and check overflow on 16 bits */
-	}
+	synthesisFilterLength(inputSignal, filterCoefficients, filteredSignal, L_SUBFRAME);
+}
 
-	return;
+void synthesisFilterLength(const word16_t inputSignal[], const word16_t filterCoefficients[], word16_t filteredSignal[], int length)
+{
+	/* The taps on filteredSignal[i-2..i-10] do not depend on the previous output, so
+	 * they are summed as a tree and only the newest tap stays on the per-sample
+	 * dependency chain. The sum is done modulo 2^32, so the result is bit-exact
+	 * with the sequential accumulation of MSU16_16. */
+	const word32_t c0 = filterCoefficients[0], c1 = filterCoefficients[1], c2 = filterCoefficients[2],
+		c3 = filterCoefficients[3], c4 = filterCoefficients[4], c5 = filterCoefficients[5],
+		c6 = filterCoefficients[6], c7 = filterCoefficients[7], c8 = filterCoefficients[8],
+		c9 = filterCoefficients[9];
+	int i;
+	for (i=0; i<length; i++) {
+		const word16_t *y = &filteredSignal[i];
+		/* read input before writing output: the filter may run in place */
+		uword32_t acc = (uword32_t)SSHL(inputSignal[i],12); /* acc get the first term of the sum, in Q12 (inputSignal is in Q0)*/
+		uword32_t older =
+			(((uword32_t)(c1*y[-2]) + (uword32_t)(c2*y[-3])) + ((uword32_t)(c3*y[-4]) + (uword32_t)(c4*y[-5]))) +
+			(((uword32_t)(c5*y[-6]) + (uword32_t)(c6*y[-7])) + ((uword32_t)(c7*y[-8]) + (uword32_t)(c8*y[-9]))) +
+			(uword32_t)(c9*y[-10]);
+		/* everything but the newest tap, with the PSHR rounding constant: PSHR(acc, 12) = (acc + 2048) >> 12 */
+		acc = acc - older + 2048;
+#if defined(__GNUC__)
+		/* keep the compiler from reassociating this sum back into one serial chain with the newest tap */
+		__asm__("" : "+r"(acc));
+#endif
+		acc = acc - (uword32_t)(c0*y[-1]); /* filterCoefficients in Q12 and signal in Q0 -> acc in Q12 */
+		filteredSignal[i] = (word16_t)SATURATE(SHR((word32_t)acc, 12), MAXINT16); /* shift right acc to get it back in Q0 and check overflow on 16 bits */
+	}
 }
 
 /*****************************************************************************/
@@ -154,6 +220,26 @@ void synthesisFilter(word16_t inputSignal[], word16_t filterCoefficients[], word
 void correlateVectors (word16_t x[], word16_t y[], word32_t c[])
 {
 	int i,j;
+#if defined(__SSE2__) && !defined(BCG729_NO_SIMD)
+	/* c[i] = Sum(m=0..39-i) x[i+m]*y[m]: with x and y padded with zeros, each c[i] is a sum
+	 * of whole 8 values madd chunks, the padding adding only zero products. The sum is
+	 * modulo 2^32 as the scalar accumulation, so the result is the same. */
+	word16_t xPadded[L_SUBFRAME+8], yPadded[L_SUBFRAME+8];
+	memcpy(xPadded, x, L_SUBFRAME*sizeof(word16_t));
+	memset(&xPadded[L_SUBFRAME], 0, 8*sizeof(word16_t));
+	memcpy(yPadded, y, L_SUBFRAME*sizeof(word16_t));
+	memset(&yPadded[L_SUBFRAME], 0, 8*sizeof(word16_t));
+	for (i=0; i<L_SUBFRAME; i++) {
+		__m128i acc = _mm_setzero_si128();
+		for (j=0; j<L_SUBFRAME-i; j+=8) { /* reads up to index 39+7 */
+			acc = _mm_add_epi32(acc, _mm_madd_epi16(_mm_loadu_si128((const __m128i *)&xPadded[i+j]), _mm_loadu_si128((const __m128i *)&yPadded[j])));
+		}
+		acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, _MM_SHUFFLE(1, 0, 3, 2)));
+		acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, _MM_SHUFFLE(2, 3, 0, 1)));
+		c[i] = _mm_cvtsi128_si32(acc);
+	}
+	return;
+#endif
 	for (i=0; i<L_SUBFRAME; i++) {
 		c[i] = 0;
 		for (j=i; j<L_SUBFRAME; j++) {

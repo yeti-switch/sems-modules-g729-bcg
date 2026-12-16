@@ -33,10 +33,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-extern "C" {
-#include <bcg729/decoder.h>
-#include <bcg729/encoder.h>
-}
+#include "bcg729_dispatch.h"
 
 #define G729_PAYLOAD_ID          18
 #define G729_BYTES_PER_FRAME     10
@@ -59,7 +56,12 @@ static void g729_destroy(long h_codec);
 static unsigned int g729_bytes2samples(long, unsigned int);
 static unsigned int g729_samples2bytes(long, unsigned int);
 
-BEGIN_EXPORTS( "g729", AMCI_NO_MODULEINIT, AMCI_NO_MODULEDESTROY)
+static int g729_load(void);
+
+/* bcg729 build selected for the current CPU in g729_load() */
+static const bcg729_impl_t *bcg729 = nullptr;
+
+BEGIN_EXPORTS( "g729", g729_load, AMCI_NO_MODULEDESTROY)
 
     BEGIN_CODECS
     CODEC(
@@ -77,6 +79,19 @@ BEGIN_EXPORTS( "g729", AMCI_NO_MODULEINIT, AMCI_NO_MODULEDESTROY)
 
 END_EXPORTS
 
+static int g729_load(void)
+{
+    int forced;
+    const char *env = getenv("G729BCG_IMPL");
+
+    bcg729 = bcg729_select(&forced);
+    if (env && *env && !forced)
+        WARN("g729: G729BCG_IMPL='%s' is unknown or not supported by this CPU, ignored", env);
+    INFO("g729: using bcg729 '%s' implementation%s", bcg729->name,
+         forced ? " (forced by G729BCG_IMPL)" : "");
+    return 0;
+}
+
 struct G729_codec
 {
     bcg729DecoderChannelContextStruct* dec;
@@ -88,8 +103,8 @@ long g729_create(const char* format_parameters, amci_codec_fmt_info_t* format_de
     struct G729_codec *codec;
 
     codec = new struct G729_codec;
-    codec->enc = initBcg729EncoderChannel(G729_ENABLE_VAD);
-    codec->dec = initBcg729DecoderChannel();
+    codec->enc = bcg729->initEncoder(G729_ENABLE_VAD);
+    codec->dec = bcg729->initDecoder();
 
     return (long) codec;
 }
@@ -102,8 +117,8 @@ g729_destroy(long h_codec)
     if (!h_codec)
         return;
 
-    closeBcg729DecoderChannel(codec->dec);
-    closeBcg729EncoderChannel(codec->enc);
+    bcg729->closeDecoder(codec->dec);
+    bcg729->closeEncoder(codec->enc);
     delete codec;
 }
 
@@ -123,7 +138,7 @@ static int pcm16_2_g729(
     }*/
 
     for(x = 0; x < size; x+=PCM_BYTES_PER_FRAME){
-        bcg729Encoder(codec->enc, (int16_t *)in_buf, out_buf, &frameSize);
+        bcg729->encode(codec->enc, (int16_t *)in_buf, out_buf, &frameSize);
         in_buf += PCM_BYTES_PER_FRAME;
         out_buf += G729_BYTES_PER_FRAME;
         out_size += G729_BYTES_PER_FRAME;
@@ -151,7 +166,7 @@ static int g729_2_pcm16(
     for(x = 0;x < size; x+=framesize) {
         isSID = (size - x < 8) ? 1 : 0;
         framesize = (isSID==1) ? 2 : 10;
-        bcg729Decoder(codec->dec, in_buf, size, 0, isSID, 0, (int16_t *)out_buf);
+        bcg729->decode(codec->dec, in_buf, size, 0, isSID, 0, (int16_t *)out_buf);
         in_buf += framesize;
         out_buf += PCM_BYTES_PER_FRAME;
         out_size += PCM_BYTES_PER_FRAME;

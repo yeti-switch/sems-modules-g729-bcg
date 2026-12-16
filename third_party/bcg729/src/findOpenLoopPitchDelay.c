@@ -24,6 +24,9 @@
 #include "basicOperationsMacros.h"
 #include "utils.h"
 #include "g729FixedPointMath.h"
+#if defined(__SSE2__) && !defined(BCG729_NO_SIMD)
+#include <immintrin.h>
+#endif
 
 /* local functions prototypes */
 /* compute eqA.4 from spec A3.4 on the given range and step(1 compute all the correlation in range, 2 only the even ones) return the maximum and set the index giving it in the first parameter */
@@ -163,6 +166,35 @@ uint16_t findOpenLoopPitchDelay(word16_t weightedInputSignal[])
 /*****************************************************************************/
 word32_t getCorrelation(word16_t inputSignal[], uint16_t index) 
 {
+#if defined(__SSE2__) && !defined(BCG729_NO_SIMD)
+	/* inputSignal[i]*inputSignal[i-index] for even i: load consecutive samples, zero the odd
+	 * positions of one operand so madd adds each wanted product to 0. Reads stay in
+	 * inputSignal[0..L_FRAME[ and inputSignal[-index..L_FRAME-index[. The sum is modulo 2^32
+	 * as the scalar accumulation, so the result is the same. */
+	const word16_t *a = inputSignal;
+	const word16_t *b = &(inputSignal[-index]);
+	int i;
+	__m128i acc128;
+#ifdef __AVX2__
+	const __m256i evenMask = _mm256_set1_epi32(0xFFFF);
+	__m256i acc = _mm256_setzero_si256();
+	for (i=0; i<L_FRAME; i+=16) {
+		__m256i va = _mm256_and_si256(_mm256_loadu_si256((const __m256i *)&a[i]), evenMask);
+		acc = _mm256_add_epi32(acc, _mm256_madd_epi16(va, _mm256_loadu_si256((const __m256i *)&b[i])));
+	}
+	acc128 = _mm_add_epi32(_mm256_castsi256_si128(acc), _mm256_extracti128_si256(acc, 1));
+#else
+	const __m128i evenMask = _mm_set1_epi32(0xFFFF);
+	acc128 = _mm_setzero_si128();
+	for (i=0; i<L_FRAME; i+=8) {
+		__m128i va = _mm_and_si128(_mm_loadu_si128((const __m128i *)&a[i]), evenMask);
+		acc128 = _mm_add_epi32(acc128, _mm_madd_epi16(va, _mm_loadu_si128((const __m128i *)&b[i])));
+	}
+#endif
+	acc128 = _mm_add_epi32(acc128, _mm_shuffle_epi32(acc128, _MM_SHUFFLE(1, 0, 3, 2)));
+	acc128 = _mm_add_epi32(acc128, _mm_shuffle_epi32(acc128, _MM_SHUFFLE(2, 3, 0, 1)));
+	return _mm_cvtsi128_si32(acc128);
+#else
 	int i,j=-index; /* i will be the [2*i] index and j the [2*i-index] in eqA.4 */
 	
 	word32_t correlation = 0;
@@ -172,6 +204,7 @@ word32_t getCorrelation(word16_t inputSignal[], uint16_t index)
 	}
 
 	return correlation;
+#endif
 }
 
 /*****************************************************************************/

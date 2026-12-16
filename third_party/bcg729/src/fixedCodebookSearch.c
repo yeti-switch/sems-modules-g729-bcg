@@ -24,10 +24,11 @@
 #include <stdlib.h>
 
 #include "fixedCodebookSearch.h"
+#include "fixedCodebookSearchSIMD.h"
 
 /*** local functions ***/
 void computeImpulseResponseCorrelationMatrix(word16_t impulseResponse[], word16_t correlationSignal[], int correlationSignalSign[], word32_t Phi[L_SUBFRAME][L_SUBFRAME]);
-void computePhiDiagonal(int j, word16_t impulseResponse[], word32_t Phi[L_SUBFRAME][L_SUBFRAME], uint16_t PhiScaling);
+void computePhiDiagonal(int j, word16_t impulseResponse[], word32_t Phi[L_SUBFRAME][L_SUBFRAME], uint16_t PhiScaling, const word32_t signMask[L_SUBFRAME]);
 
 /*****************************************************************************/
 /* fixedCodebookSearch: compute fixed codebook parameters (codeword and sign)*/
@@ -82,11 +83,9 @@ void fixedCodebookSearch(word16_t targetSignal[], word16_t impulseResponse[], in
 
 	/* compute the correlation signal as in spec 3.8.1 eq52 */
 	/* compute on 32 bits and get the maximum */
+	/* correlationSignal32[n] = Sum(i=n..39) fixedCodebookTargetSignal[i]*impulseResponse[i-n] */
+	correlateVectors(fixedCodebookTargetSignal, impulseResponse, correlationSignal32);
 	for (n=0; n<L_SUBFRAME; n++) {
-		correlationSignal32[n] = 0;
-		for (i=n; i<L_SUBFRAME; i++) {
-			correlationSignal32[n] = MAC16_16(correlationSignal32[n], fixedCodebookTargetSignal[i], impulseResponse[i-n]);
-		}
 		abscCrrelationSignal32 = correlationSignal32[n]>=0?correlationSignal32[n]:-correlationSignal32[n];
 		if (abscCrrelationSignal32>correlationSignalMax) {
 			correlationSignalMax = abscCrrelationSignal32;
@@ -304,14 +303,30 @@ void fixedCodebookSearch(word16_t targetSignal[], word16_t impulseResponse[], in
 /*   - The correlationSignal is modified to get absolute values of each      */
 /*   element in it.                                                          */
 /*   - Matrix elements are then duplicated to make access to them easier     */
+/*  The signs depend only on correlationSignal, so they are computed first   */
+/*  and applied, together with the duplication, while each diagonal is      */
+/*  computed (same result as the separate passes, without two extra sweeps  */
+/*  over the matrix).                                                        */
 /*                                                                           */
 /*****************************************************************************/
 void computeImpulseResponseCorrelationMatrix(word16_t impulseResponse[], word16_t correlationSignal[], int correlationSignalSign[], word32_t Phi[L_SUBFRAME][L_SUBFRAME])
 {
-	int i,j,iComp;
+	int i,iComp;
 	word32_t acc = 0;
 	uint16_t PhiScaling = 0;
-	int correlationSignalSignInv[L_SUBFRAME];
+	word32_t signMask[L_SUBFRAME]; /* 0 when correlationSignal[i] >= 0, -1 otherwise */
+
+	/* correlationSignal -> absolute value and get sign */
+	for (i=0; i<L_SUBFRAME; i++) {
+		if (correlationSignal[i] >= 0) {
+			correlationSignalSign[i] = 1;
+			signMask[i] = 0;
+		} else { /* correlationSignal < 0 */
+			correlationSignalSign[i] = -1;
+			signMask[i] = -1;
+			correlationSignal[i] = -correlationSignal[i];
+		}
+	}
 
 	/* first compute the diagonal Phi(x,x) : Phi(39,39) = h[0]^2 # Phi(38,38) = Phi(39,39)+h[1]^2 */
 	/* this diagonal must be divided by 2 according to spec 3.8.1 eq57 */
@@ -328,71 +343,44 @@ void computeImpulseResponseCorrelationMatrix(word16_t impulseResponse[], word16_
 		}
 	}
 	
-	/* Compute all diagonals but the 34, 29, 24, 19, 14, 9 and 4*/
+	/* Compute all diagonals but the 34, 29, 24, 19, 14, 9 and 4, with signs modified according
+	 * to eq56 and duplicated to their symetric part to get easier acces to the matrix elements.
+	 * The diagonal Phi(x,x) keeps its sign: sign(i)*sign(i) = 1 */
+#ifdef BCG729_SIMD_PHI_DIAGONALS
+	{
+		word32_t hReversed[L_SUBFRAME]; /* lane loads use indexes up to 5*7+3 = 38 */
+		for (i=0; i<L_SUBFRAME; i++) {
+			hReversed[i] = impulseResponse[L_SUBFRAME-1-i];
+		}
+		for (i=0; i<8; i++) {
+			computePhiDiagonalGroup(i, impulseResponse, hReversed, Phi, PhiScaling, signMask);
+		}
+	}
+#else
 	for (i=0; i<8; i++) {
+		int j;
 		for (j=0; j<4; j++) {
-			computePhiDiagonal(5*i+j, impulseResponse, Phi, PhiScaling);
+			computePhiDiagonal(5*i+j, impulseResponse, Phi, PhiScaling, signMask);
 		}
 	}
-
-	/* correlationSignal -> absolute value and get sign (and his inverse in an array) */
-	for (i=0; i<L_SUBFRAME; i++) {
-		if (correlationSignal[i] >= 0) {
-			correlationSignalSign[i] = 1;
-			correlationSignalSignInv[i] = -1;
-		} else { /* correlationSignal < 0 */
-			correlationSignalSign[i] = -1;
-			correlationSignalSignInv[i] = 1;
-			correlationSignal[i] = -correlationSignal[i];
-		}
-	}
-
-	/* modify the signs according to eq56 */
-	for (i=0; i<L_SUBFRAME; i++) {
-		int *signOfCorrelationSignalJ;
-		
-		if (correlationSignalSign[i]>0) { /* is sign(correlationSignal[i]) is positive, use the correlationSignalSign otherwise the inverted one */
-			signOfCorrelationSignalJ = correlationSignalSign;
-		} else {
-			signOfCorrelationSignalJ = correlationSignalSignInv;
-		}
-		for (j=0; j<=i; j++) { /* multiply by the selected sign the matrix element */
-			/* Note : even the not needed and thus not computed elements are multiplicated... might found other way to do this sign stuff to be more efficient */
-			Phi[i][j] =  Phi[i][j] * signOfCorrelationSignalJ[j];
-		}
-	}
-	
-	/* duplicate the usefull values to their symetric part to get easier acces to the matrix elements */
-	for (i=0; i<8; i++) {
-		for (j=0; j<4; j++) {
-			int k;
-			int startIndex = 5*i+j;
-			for(k=0; k<=startIndex; k++) {
-				Phi[startIndex-k][L_SUBFRAME-1-k] = Phi[L_SUBFRAME-1-k][startIndex-k];
-			}
-		}
-	}
+#endif
 	return;
 }
 
 /* compute a diagonal of Phi values: start from Phi(39,j) and step Phi(38, j-1) down to Phi(39-j, 0) */
 /*      Phi(i,j) = Phi(i+1,j+1) + h(39-i)*h(39-j)                            */
-void computePhiDiagonal(int j, word16_t impulseResponse[], word32_t Phi[L_SUBFRAME][L_SUBFRAME], uint16_t PhiScaling)
+/* each value is multiplied by sign(i)*sign(j) (eq56) and stored in Phi(i,j) and Phi(j,i) */
+/* signMask is 0 for a positive sign and -1 for a negative one: (v^m)-m == v*sign */
+void computePhiDiagonal(int j, word16_t impulseResponse[], word32_t Phi[L_SUBFRAME][L_SUBFRAME], uint16_t PhiScaling, const word32_t signMask[L_SUBFRAME])
 {
 	word32_t acc = 0;
 	int i=L_SUBFRAME -1;
 	int iComp = 0;
 	int jComp = L_SUBFRAME - 1 - j;
 
-	if (PhiScaling == 0) {
-		for (; j>=0; j--, i--, jComp++, iComp++) {
-			acc = MAC16_16(acc, impulseResponse[iComp], impulseResponse[jComp]);
-			Phi[i][j] = acc;
-		}
-	} else {
-		for (; j>=0; j--, i--, jComp++, iComp++) {
-			acc = MAC16_16(acc, impulseResponse[iComp], impulseResponse[jComp]);
-			Phi[i][j] = SHR(acc,PhiScaling);
-		}
+	for (; j>=0; j--, i--, jComp++, iComp++) {
+		uword32_t m = (uword32_t)(signMask[i] ^ signMask[j]);
+		acc = MAC16_16(acc, impulseResponse[iComp], impulseResponse[jComp]);
+		Phi[i][j] = Phi[j][i] = (word32_t)((((uword32_t)SHR(acc,PhiScaling)) ^ m) - m);
 	}
 }

@@ -82,6 +82,23 @@ void rearrangeCoefficients(word16_t qLSP[], word16_t J);
 void synthesisFilter(word16_t inputSignal[], word16_t filterCoefficients[], word16_t filteredSignal[]);
 
 /*****************************************************************************/
+/* interpolateExcitation : adaptative codebook vector as in spec 3.7.1 eq40, */
+/*      computed as the ITU code does:                                       */
+/*      v[n] = Sum(i=0..9) u[n-k-i]*b30[t+3i] + u[n-k+1+i]*b30[3-t+3i]       */
+/*      for n in [0, L_SUBFRAME[                                             */
+/*    parameters:                                                            */
+/*      -(i/o) excitationVector: u in Q0, accessed in [-k-9, -1] as input,   */
+/*             gets v in [0, L_SUBFRAME[ (may overlap the input for k<50)    */
+/*      -(i) k: integer pitch delay                                          */
+/*      -(i) t: fractional pitch delay in [0, 2]                             */
+/*                                                                           */
+/*****************************************************************************/
+void interpolateExcitation(word16_t excitationVector[], int k, int t);
+
+/* synthesisFilter on length values instead of L_SUBFRAME */
+void synthesisFilterLength(const word16_t inputSignal[], const word16_t filterCoefficients[], word16_t filteredSignal[], int length);
+
+/*****************************************************************************/
 /* correlateVectors : compute the correlations between two vectors of        */
 /*      L_SUBFRAME length: c[i] = Sum(x[j]*y[j-i]) j in [i..L_SUBFRAME]      */
 /*    parameters:                                                            */
