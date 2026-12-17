@@ -5,6 +5,8 @@
 #                       'plain' is a build without any SIMD code paths
 #   bcg729_variants     all variants must produce output identical to base
 #   bcg729_decoder_lengths  the decoder never reads past the payload length (ASan)
+#   bcg729_bitstream_ref  bitstream identical to upstream bcg729 on inputs that the
+#                       ITU vectors do not cover (data/)
 #   g729bcg_module      the module as sems calls it: variant selection, encode and
 #                       decode of every input size within the buffers sems allocates
 #
@@ -58,7 +60,9 @@ foreach(v plain ${BCG729_VARIANTS})
 		target_link_libraries(${t} bcg729_${v} m)
 		set_target_properties(${t} PROPERTIES
 			OUTPUT_NAME ${block}Test
-			RUNTIME_OUTPUT_DIRECTORY ${bindir})
+			# $<1:> keeps multi-config generators from adding a /<config> subdirectory:
+			# testCampaign runs ./<block>Test
+			RUNTIME_OUTPUT_DIRECTORY $<1:${bindir}>)
 	endforeach()
 	configure_file(${UPSTREAM_TEST}/testCampaign.cmake ${bindir}/testCampaign COPYONLY)
 	file(CREATE_LINK ${PATTERNS_DIR} ${bindir}/patterns SYMBOLIC)
@@ -108,6 +112,12 @@ if(HAVE_ASAN)
 endif()
 add_test(NAME g729bcg_module COMMAND g729bcg_module_test)
 set_tests_properties(g729bcg_module PROPERTIES ENVIRONMENT ASAN_OPTIONS=detect_leaks=0)
+
+# bitstream of every variant against upstream bcg729 on inputs the ITU vectors do not reach
+add_executable(bcg729_bitstream_ref bitstream_ref.c)
+target_link_libraries(bcg729_bitstream_ref bcg729_dispatch)
+add_test(NAME bcg729_bitstream_ref COMMAND bcg729_bitstream_ref
+	${CMAKE_CURRENT_SOURCE_DIR}/data/phi_scaling.pcm ${CMAKE_CURRENT_SOURCE_DIR}/data/phi_scaling.bit)
 
 add_executable(bcg729_variants_equal variants_equal.c)
 target_include_directories(bcg729_variants_equal PRIVATE ${CMAKE_SOURCE_DIR}/tools)

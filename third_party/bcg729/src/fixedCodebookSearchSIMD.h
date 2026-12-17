@@ -28,7 +28,7 @@ static inline void computePhiDiagonalGroup(int group, const word16_t impulseResp
 	word32_t Phi[L_SUBFRAME][L_SUBFRAME], uint16_t PhiScaling, const word32_t signMask[L_SUBFRAME])
 {
 	const int base = 5*group;
-	const __m128i shift = _mm_cvtsi32_si128(PhiScaling);
+	const __m128i shift = _mm_cvtsi32_si128(PhiScaling & 31); /* as the scalar SHR on x86 when PhiScaling wrapped below 0 */
 	__m128i acc = _mm_setzero_si128();
 	int32_t lanes[4];
 	int k, l;

@@ -30,7 +30,15 @@ int main(void)
         memset(block, 0xa5, length ? length : 1);
         if (primed)
             bcg729Decoder(decoder, sid, sizeof(sid), 0, 1, 0, out);
+#if defined(__GNUC__) && !defined(__clang__)
+        /* gcc -O2 and up warns about the empty payload, passed on purpose */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-overread"
+#endif
         bcg729Decoder(decoder, payload, length, erased, isSID, rfc3389, out);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
         /* and the frame after it, in case the state is broken */
         bcg729Decoder(decoder, NULL, 0, 1, 0, 0, out);
 
