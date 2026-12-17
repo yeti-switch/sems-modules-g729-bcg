@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.18)
+cmake_minimum_required(VERSION 3.22)
 project(g729-bcg C CXX)
 
 option(G729BCG_BUILD_TESTS "Build bcg729 conformance tests and benchmark" OFF)

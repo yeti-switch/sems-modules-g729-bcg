@@ -3,7 +3,7 @@ Maintainer: Michael Furmur <m.furmur@gmail.com>
 Section: net
 Priority: optional
 Standards-Version: 3.9.2
-Build-Depends: debhelper (>= 9), cmake (>= 3.18), build-essential, devscripts, libsems1-dev
+Build-Depends: debhelper (>= 9), cmake (>= 3.22), build-essential, devscripts, libsems1-dev
 
 Package: sems-modules-g729-bcg
 Section: net
