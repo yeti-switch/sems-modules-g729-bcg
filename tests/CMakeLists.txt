@@ -124,3 +124,5 @@ target_include_directories(bcg729_variants_equal PRIVATE ${CMAKE_SOURCE_DIR}/too
 target_link_libraries(bcg729_variants_equal bcg729_dispatch m)
 file(GLOB SPEECH_PCM ${PATTERNS_DIR}/decoder/*.pcm)
 add_test(NAME bcg729_variants COMMAND bcg729_variants_equal ${SPEECH_PCM})
+# its input is rewritten by the decoder block test of every bcg729_itu_* run
+set_tests_properties(bcg729_variants PROPERTIES RESOURCE_LOCK bcg729_patterns)

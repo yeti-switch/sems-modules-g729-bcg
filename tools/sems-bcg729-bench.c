@@ -206,7 +206,8 @@ static void usage(const char *name)
            "G.729 encoder+decoder throughput of the bcg729 build used by the sems g729bcg module.\n"
            "\n"
            "  -i impl      implementation: base, v2, v3, or 'all' for every one this CPU supports\n"
-           "               (default: the one the module selects, G729BCG_IMPL is honoured)\n"
+           "               (default: the one the module selects on this CPU; G729BCG_IMPL is\n"
+           "               honoured, but sems reads it from its own environment, not this one)\n"
            "  -c channels  simulated two-way channels per thread, each with its own codec state\n"
            "               (default 1; use some hundreds to include cache effects of a loaded server)\n"
            "  -t threads   parallel threads, 0 for one per online CPU (default 1)\n"
@@ -279,7 +280,8 @@ int main(int argc, char *argv[])
         printf(" %s%s", (*p)->name, bcg729_impl_supported(*p) ? "" : "(unsupported)");
     {
         const bcg729_impl_t *module_impl = bcg729_select(&selected_forced);
-        printf(", module selects '%s'%s\n", module_impl->name, selected_forced ? " (G729BCG_IMPL)" : "");
+        printf(", module selects '%s'%s\n", module_impl->name,
+               selected_forced ? " (G729BCG_IMPL of this shell, sems has its own environment)" : "");
     }
     printf("input: %s, %zu frames\n\n", input.name, input.frames);
 

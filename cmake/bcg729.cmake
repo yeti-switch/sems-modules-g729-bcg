@@ -24,7 +24,8 @@ endif()
 
 # src/typedef.h includes config.h, which only needs to exist
 set(BCG729_CONFIG_DIR ${CMAKE_BINARY_DIR}/bcg729)
-file(WRITE ${BCG729_CONFIG_DIR}/config.h "#define BCG729_STATIC 1\n")
+# file(CONFIGURE) leaves the file (and its mtime) alone when unchanged: no rebuild on re-configure
+file(CONFIGURE OUTPUT ${BCG729_CONFIG_DIR}/config.h CONTENT "#define BCG729_STATIC 1\n" @ONLY)
 
 set(BCG729_API
 	initBcg729EncoderChannel closeBcg729EncoderChannel bcg729Encoder bcg729GetRFC3389Payload
@@ -78,7 +79,7 @@ foreach(entry ${BCG729_VARIANT_LIST})
 		string(APPEND keep_content "${sym}_${v}\n")
 		list(APPEND redefine --redefine-sym ${sym}=${sym}_${v})
 	endforeach()
-	file(WRITE ${keep} "${keep_content}")
+	file(CONFIGURE OUTPUT ${keep} CONTENT "${keep_content}" @ONLY)
 
 	add_custom_command(OUTPUT ${obj}
 		COMMAND ${BCG729_LD} -r --whole-archive $<TARGET_FILE:bcg729_${v}> -o ${obj}
