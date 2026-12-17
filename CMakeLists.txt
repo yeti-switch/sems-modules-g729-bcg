@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
 project(g729-bcg C CXX)
 
+# as sems itself: its headers (log.h) need C++20
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 option(G729BCG_BUILD_TESTS "Build bcg729 conformance tests and benchmark" OFF)
 
 if(NOT SEMS_CMAKE_DIR)
