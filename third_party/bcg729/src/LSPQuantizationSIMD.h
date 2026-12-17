@@ -19,6 +19,7 @@
 
 #if (defined(__AVX2__) || defined(__SSE4_1__)) && !defined(BCG729_NO_SIMD)
 #include <immintrin.h>
+#include <pthread.h>
 
 #define BCG729_SIMD_LSP_SEARCH 1
 
@@ -28,7 +29,12 @@ static int32_t L1Pairs[NB_LSP_COEFF/2][L1_RANGE] __attribute__((aligned(32)));
 /* L2L3 codebook transposed: L2L3T[j][i] = L2L3[i][j] */
 static int32_t L2L3T[NB_LSP_COEFF][L2_RANGE] __attribute__((aligned(32)));
 
-static void __attribute__((constructor)) initLSPQuantizationSIMD(void)
+/* Filled on the first encoder creation, not by a constructor: this file is compiled with
+ * SSE4.1/AVX2 enabled, and every variant is linked in, so a constructor would run that code
+ * at load time even on CPUs where the variant is never selected. */
+static pthread_once_t LSPQuantizationSIMDOnce = PTHREAD_ONCE_INIT;
+
+static void fillLSPQuantizationSIMDTables(void)
 {
 	int i, j;
 	for (j=0; j<NB_LSP_COEFF/2; j++) {
@@ -41,6 +47,11 @@ static void __attribute__((constructor)) initLSPQuantizationSIMD(void)
 			L2L3T[j][i] = L2L3[i][j];
 		}
 	}
+}
+
+static inline void initLSPQuantizationSIMD(void)
+{
+	pthread_once(&LSPQuantizationSIMDOnce, fillLSPQuantizationSIMDTables);
 }
 
 static inline int32_t packPair(word16_t lo, word16_t hi)

@@ -33,6 +33,9 @@ word16_t previousqLSFInit[NB_LSP_COEFF] = {2339, 4679, 7018, 9358, 11698, 14037,
 void initLSPQuantization(bcg729EncoderChannelContextStruct *encoderChannelContext)
 {
 	int i;
+#ifdef BCG729_SIMD_LSP_SEARCH
+	initLSPQuantizationSIMD();
+#endif
 	for (i=0; i<MA_MAX_K; i++) {
 		memcpy(encoderChannelContext->previousqLSF[i], previousqLSFInit, NB_LSP_COEFF*sizeof(word16_t));
 	}
