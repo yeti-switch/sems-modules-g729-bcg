@@ -32,6 +32,9 @@ set(g729bcg_SRCS g729.cpp)
 set(sems_module_name g729bcg)
 set(sems_module_libs bcg729_dispatch)
 include(${SEMS_CMAKE_DIR}/module.rules.txt)
+# the defines sems itself is built with (LOG_BUFFER_LEN among others): the sems headers
+# must see the same ones; only for the module, not for the bcg729 C code
+target_compile_options(sems_${sems_module_name}_obj PRIVATE ${SEMS_CFLAGS_OTHER})
 
 # codec benchmark / channel capacity estimation, installed with the module
 find_package(Threads REQUIRED)
