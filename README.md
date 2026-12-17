@@ -20,20 +20,20 @@ unless `implementation` is set.
 
 `sems-bcg729-bench` measures codec capacity (channels per CPU) on the current machine, see `-h`.
 
-## Installation via Package (bullseye)
+## Installation via Package (trixie)
 ```sh
-# echo "deb [arch=amd64] https://deb.yeti-switch.org/debian/1.14 bookworm main" > /etc/apt/sources.list.d/yeti.list
+# echo "deb [arch=amd64] https://deb.yeti-switch.org/debian/1.15 trixie main" > /etc/apt/sources.list.d/yeti.list
 # wget http://deb.yeti-switch.org/yeti.gpg -O /etc/apt/trusted.gpg.d/deb.yeti-switch.org.asc
 # apt update
 # apt install sems-modules-g729-bcg
 ```
 check [Documentation] for additional versions/distributions info
 
-## Building from sources (bullseye/bookworm)
+## Building from sources (trixie/forky)
 
 ### install prerequisites
 ```sh
-# apt install git cmake build-essential devscripts
+# apt install git cmake clang build-essential devscripts
 ```
 
 ### get sources

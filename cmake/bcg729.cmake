@@ -82,7 +82,10 @@ foreach(entry ${BCG729_VARIANT_LIST})
 
 	add_custom_command(OUTPUT ${obj}
 		COMMAND ${BCG729_LD} -r --whole-archive $<TARGET_FILE:bcg729_${v}> -o ${obj}
-		COMMAND ${BCG729_OBJCOPY} ${redefine} --keep-global-symbols=${keep} ${obj}
+		# two passes: GNU objcopy and llvm-objcopy differ on whether --keep-global-symbols
+		# sees the names before or after --redefine-sym in a single invocation
+		COMMAND ${BCG729_OBJCOPY} ${redefine} ${obj}
+		COMMAND ${BCG729_OBJCOPY} --keep-global-symbols=${keep} ${obj}
 		DEPENDS bcg729_${v} ${keep}
 		COMMENT "Creating bcg729 variant ${v}"
 		VERBATIM)

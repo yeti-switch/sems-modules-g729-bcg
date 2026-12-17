@@ -1,11 +1,17 @@
 cmake_minimum_required(VERSION 3.22)
+
+# C (bcg729, dispatcher, tools, tests): gcc, the codec builds are tuned and benchmarked with it.
+# C++ (g729.cpp, the only code including sems headers): clang++ and C++20, as sems itself is
+# built; the sems headers do not compile with gcc.
+set(CMAKE_C_COMPILER gcc CACHE STRING "c compiler" FORCE)
+set(CMAKE_CXX_COMPILER clang++ CACHE STRING "c++ compiler" FORCE)
+
 project(g729-bcg C CXX)
 
-# as sems itself: its headers (log.h) need C++20
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-option(G729BCG_BUILD_TESTS "Build bcg729 conformance tests and benchmark" OFF)
+option(G729BCG_BUILD_TESTS "Build bcg729 conformance tests" OFF)
 
 if(NOT SEMS_CMAKE_DIR)
 	set(SEMS_CMAKE_DIR /usr/share/cmake/sems)
@@ -17,7 +23,9 @@ find_package(SEMS REQUIRED)
 # and linked statically; the module picks a variant at load time.
 include(${CMAKE_SOURCE_DIR}/cmake/bcg729.cmake)
 
-include_directories(${SEMS_INCLUDE_DIRS} ${CMAKE_SOURCE_DIR} ${BCG729_DIR}/include)
+# SYSTEM: no warnings from the sems headers and the third party ones they include
+include_directories(SYSTEM ${SEMS_INCLUDE_DIRS})
+include_directories(${CMAKE_SOURCE_DIR} ${BCG729_DIR}/include)
 add_definitions(-DBCG729_STATIC)
 
 set(g729bcg_SRCS g729.cpp)
