@@ -9,14 +9,14 @@
 
 add `module "g729bcg"{}` in the `modules` section in `sems.conf`
 
-optional: `module "g729bcg" { implementation = auto|base|v2|v3 }` (default `auto`)
+optional: `G729BCG_IMPL=base|v2|v3` in the environment of sems forces a build
 
 ## bcg729
 
 [bcg729] 1.1.2 with local optimizations and fixes is in `third_party/bcg729` (git subtree,
 `git diff 24d8436 HEAD -- third_party/bcg729` shows the changes), linked statically.
 It is built for x86-64, x86-64-v2 and x86-64-v3; the module picks the best one for the CPU
-unless `implementation` is set.
+unless `G729BCG_IMPL` is set.
 
 `sems-bcg729-bench` measures codec capacity (channels per CPU) on the current machine, see `-h`.
 

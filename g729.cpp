@@ -29,12 +29,9 @@
 #include "log.h"
 #include "amci/amci.h"
 #include "amci/codecs.h"
-#include "AmLcConfig.h"
 
-#include <confuse.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string>
 #include <cstring>
 
 #include "bcg729_dispatch.h"
@@ -85,59 +82,15 @@ BEGIN_EXPORTS( "g729", g729_load, AMCI_NO_MODULEDESTROY)
 
 END_EXPORTS
 
-#define CFG_OPT_IMPLEMENTATION "implementation"
-
-/* the implementation option of the module section in sems.conf:
- *   module "g729bcg" { implementation = auto|base|v2|v3 } */
-static int g729_configured_implementation(std::string &name)
-{
-    auto it = AmConfig.module_config.find(MOD_NAME);
-    if (it == AmConfig.module_config.end())
-        return 0;
-
-    cfg_opt_t opt[] = { CFG_STR(CFG_OPT_IMPLEMENTATION, "auto", CFGF_NONE), CFG_END() };
-    cfg_t *cfg = cfg_init(opt, CFGF_NONE);
-    if (!cfg)
-        return -1;
-    if (cfg_parse_buf(cfg, it->second.c_str()) != CFG_SUCCESS) {
-        ERROR("configuration of module %s parse error", MOD_NAME);
-        cfg_free(cfg);
-        return -1;
-    }
-    name = cfg_getstr(cfg, CFG_OPT_IMPLEMENTATION);
-    cfg_free(cfg);
-    return 0;
-}
-
+/*
+ * The variant for this CPU, or the one forced by G729BCG_IMPL in the environment.
+ * No sems.conf option: an amci module gets no configuration from sems.
+ */
 static int g729_load(void)
 {
     int forced;
-    const char *env;
-    std::string name = "auto";
+    const char *env = getenv("G729BCG_IMPL");
 
-    if (g729_configured_implementation(name))
-        return -1;
-
-    if (name != "auto") {
-        const bcg729_impl_t *impl = bcg729_impl_find(name.c_str());
-        if (!impl) {
-            std::string known = "auto";
-            for (const bcg729_impl_t *const *p = bcg729_impls; *p; p++)
-                known += std::string(", ") + (*p)->name;
-            ERROR("g729: unknown %s '%s', expected one of: %s", CFG_OPT_IMPLEMENTATION, name.c_str(), known.c_str());
-            return -1;
-        }
-        if (bcg729_impl_supported(impl)) {
-            bcg729 = impl;
-            INFO("g729: using bcg729 '%s' implementation (configured)", bcg729->name);
-            return 0;
-        }
-        WARN("g729: configured bcg729 implementation '%s' is not supported by this CPU, selecting automatically",
-             name.c_str());
-    }
-
-    /* G729BCG_IMPL in the environment is kept for tests and sems-bcg729-bench */
-    env = getenv("G729BCG_IMPL");
     bcg729 = bcg729_select(&forced);
     if (env && *env && !forced)
         WARN("g729: G729BCG_IMPL='%s' is unknown or not supported by this CPU, ignored", env);

@@ -5,7 +5,7 @@
 #                       'plain' is a build without any SIMD code paths
 #   bcg729_variants     all variants must produce output identical to base
 #   bcg729_decoder_lengths  the decoder never reads past the payload length (ASan)
-#   g729bcg_module      the module as sems calls it: implementation option, encode and
+#   g729bcg_module      the module as sems calls it: variant selection, encode and
 #                       decode of every input size within the buffers sems allocates
 #
 # Tests of variants the CPU cannot run are reported as skipped.
@@ -97,23 +97,17 @@ endif()
 add_test(NAME bcg729_decoder_lengths COMMAND bcg729_decoder_lengths)
 
 # the module (g729.cpp) driven through its amci exports, built against a sems stub
-# (sems_stub/) instead of libsems; the configuration parser is the libconfuse sems ships
-find_library(SEMS_CONFUSE_LIBRARY NAMES libconfuse.a confuse
-	HINTS ${SEMS_LIBRARY_DIRS}/third /usr/lib/sems/third)
-if(SEMS_CONFUSE_LIBRARY)
-	add_executable(g729bcg_module_test module_test.cpp ${CMAKE_SOURCE_DIR}/g729.cpp)
-	# the stub headers take precedence over the sems ones of the same name
-	target_include_directories(g729bcg_module_test BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sems_stub)
-	target_link_libraries(g729bcg_module_test bcg729_dispatch ${SEMS_CONFUSE_LIBRARY})
-	if(HAVE_ASAN)
-		target_compile_options(g729bcg_module_test PRIVATE -fsanitize=address -fno-omit-frame-pointer)
-		target_link_options(g729bcg_module_test PRIVATE -fsanitize=address)
-	endif()
-	add_test(NAME g729bcg_module COMMAND g729bcg_module_test)
-	set_tests_properties(g729bcg_module PROPERTIES ENVIRONMENT ASAN_OPTIONS=detect_leaks=0)
-else()
-	message(WARNING "libconfuse not found: g729bcg_module test disabled")
+# (sems_stub/log.h) instead of libsems
+add_executable(g729bcg_module_test module_test.cpp ${CMAKE_SOURCE_DIR}/g729.cpp)
+# the stub header takes precedence over the sems one of the same name
+target_include_directories(g729bcg_module_test BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sems_stub)
+target_link_libraries(g729bcg_module_test bcg729_dispatch)
+if(HAVE_ASAN)
+	target_compile_options(g729bcg_module_test PRIVATE -fsanitize=address -fno-omit-frame-pointer)
+	target_link_options(g729bcg_module_test PRIVATE -fsanitize=address)
 endif()
+add_test(NAME g729bcg_module COMMAND g729bcg_module_test)
+set_tests_properties(g729bcg_module PROPERTIES ENVIRONMENT ASAN_OPTIONS=detect_leaks=0)
 
 add_executable(bcg729_variants_equal variants_equal.c)
 target_include_directories(bcg729_variants_equal PRIVATE ${CMAKE_SOURCE_DIR}/tools)

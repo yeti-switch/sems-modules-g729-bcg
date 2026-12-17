@@ -2,7 +2,7 @@
  * The module as sems uses it: g729.cpp built against the sems stub (sems_stub/), driven
  * through its amci exports.
  *
- *  - module_load with the implementation option: none, each variant, invalid ones
+ *  - module_load: automatic selection, each variant forced by G729BCG_IMPL, invalid ones
  *  - encode of every input size, as sems passes after resampling (11.025/22.05 kHz
  *    prompts give partial frames): one 10 byte frame per started 80 samples
  *  - decode of every payload size: output exactly the size sems pre-computes with
@@ -11,7 +11,6 @@
  * (and run under AddressSanitizer when available).
  */
 #include "log.h"
-#include "AmLcConfig.h"
 #include "amci/amci.h"
 #include "bcg729_dispatch.h"
 
@@ -25,7 +24,6 @@
 extern amci_exports_t amci_exports;
 
 /* sems_stub implementation */
-SemsStubConfig AmConfig;
 static int log_count[L_DBG + 1];
 static std::string last_log[L_DBG + 1];
 
@@ -71,46 +69,46 @@ static bool guard_intact(const unsigned char *p, unsigned size)
     return true;
 }
 
-/* module_load with the given module section (nullptr: no section) */
-static int load(const char *section)
+/* module_load with G729BCG_IMPL set to impl (nullptr: unset) */
+static int load(const char *impl)
 {
-    AmConfig.module_config.clear();
-    if (section)
-        AmConfig.module_config[MOD_NAME] = section;
+    if (impl)
+        setenv("G729BCG_IMPL", impl, 1);
+    else
+        unsetenv("G729BCG_IMPL");
     memset(log_count, 0, sizeof(log_count));
     for (auto &s : last_log)
         s.clear();
     return amci_exports.module_load();
 }
 
+static bool used(const char *name)
+{
+    return last_log[L_INFO].find(std::string("'") + name + "'") != std::string::npos;
+}
+
 static void test_load()
 {
     unsetenv("G729BCG_IMPL");
+    const bcg729_impl_t *best = bcg729_select(nullptr);
 
-    CHECK(load(nullptr) == 0, "load without module section");
-    CHECK(log_count[L_INFO] == 1 && log_count[L_WARN] == 0 && log_count[L_ERR] == 0,
-        "load without module section: one INFO line expected");
-    CHECK(load("") == 0, "load with empty module section");
-    CHECK(load("implementation = auto") == 0, "implementation = auto");
+    CHECK(load(nullptr) == 0 && log_count[L_INFO] == 1 && log_count[L_WARN] == 0 && log_count[L_ERR] == 0,
+        "automatic selection: one INFO line expected");
+    CHECK(used(best->name), "automatic selection: '%s' expected (%s)", best->name, last_log[L_INFO].c_str());
 
     for (const bcg729_impl_t *const *pi = bcg729_impls; *pi; pi++) {
         const bcg729_impl_t *impl = *pi;
-        std::string section = std::string("implementation = ") + impl->name;
-        int ret = load(section.c_str());
-        CHECK(ret == 0, "%s: load returned %d", section.c_str(), ret);
-        if (bcg729_impl_supported(impl)) {
-            std::string used = std::string("'") + impl->name + "'";
-            CHECK(log_count[L_WARN] == 0 && last_log[L_INFO].find(used) != std::string::npos,
-                "%s: not used (%s)", section.c_str(), last_log[L_INFO].c_str());
-        } else {
-            CHECK(log_count[L_WARN] == 1, "%s: unsupported on this cpu, a WARN expected", section.c_str());
-        }
+        CHECK(load(impl->name) == 0, "G729BCG_IMPL=%s: load failed", impl->name);
+        if (bcg729_impl_supported(impl))
+            CHECK(log_count[L_WARN] == 0 && used(impl->name),
+                "G729BCG_IMPL=%s: not used (%s)", impl->name, last_log[L_INFO].c_str());
+        else
+            CHECK(log_count[L_WARN] == 1 && used(best->name),
+                "G729BCG_IMPL=%s: unsupported on this cpu, a WARN and '%s' expected", impl->name, best->name);
     }
 
-    CHECK(load("implementation = avx512") == -1 && log_count[L_ERR] == 1, "unknown implementation must fail");
-    CHECK(load("implementation = ") == -1 && log_count[L_ERR] == 1, "empty implementation must fail");
-    CHECK(load("implementation = {") == -1 && log_count[L_ERR] == 1, "parse error must fail");
-    CHECK(load("unknown_option = 1") == -1 && log_count[L_ERR] == 1, "unknown option must fail");
+    CHECK(load("avx512") == 0 && log_count[L_WARN] == 1 && used(best->name), "unknown G729BCG_IMPL: WARN and fallback expected");
+    CHECK(load("") == 0 && log_count[L_WARN] == 0 && used(best->name), "empty G729BCG_IMPL: automatic selection expected");
 }
 
 static void test_encode(amci_codec_t *c, long h, const char *impl)
@@ -162,8 +160,7 @@ int main()
             fprintf(stderr, "%s: not supported by this cpu, skipped\n", impl->name);
             continue;
         }
-        std::string section = std::string("implementation = ") + impl->name;
-        if (load(section.c_str()) != 0) {
+        if (load(impl->name) != 0) {
             CHECK(false, "%s: load failed", impl->name);
             continue;
         }
