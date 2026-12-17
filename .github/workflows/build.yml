@@ -33,6 +33,9 @@ jobs:
       - name: build
         run: dpkg-buildpackage -us -uc -b
 
+      - name: install test deps
+        # AddressSanitizer runtime of clang, for the C++ module test (gcc's comes with build-essential)
+        run: apt -y --no-install-recommends install libclang-rt-dev
       - name: test
         run: >
           cmake -S . -B build-tests -DG729BCG_BUILD_TESTS=ON &&
