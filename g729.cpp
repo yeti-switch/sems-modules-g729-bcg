@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string>
+#include <cstring>
 
 #include "bcg729_dispatch.h"
 
@@ -190,11 +191,20 @@ static int pcm16_2_g729(
         WARN("pcm16_2_g729: number of blocks should be integral (size = %u, block size = %u)", size, PCM_BYTES_PER_FRAME);
     }*/
 
-    /* whole frames only: a partial frame at the end would be read past the input */
     for(x = 0; x + PCM_BYTES_PER_FRAME <= size; x+=PCM_BYTES_PER_FRAME){
         bcg729->encode(codec->enc, (int16_t *)in_buf, out_buf, &frameSize);
         in_buf += PCM_BYTES_PER_FRAME;
         out_buf += G729_BYTES_PER_FRAME;
+        out_size += G729_BYTES_PER_FRAME;
+    }
+
+    /* a partial frame at the end (resampled 11.025/22.05 kHz prompts) is encoded
+     * padded with silence, never read past the input nor carried to the next call */
+    unsigned int rest = (size - x) & ~1u; /* whole samples */
+    if (rest) {
+        int16_t last[PCM_SAMPLES_PER_FRAME] = {};
+        memcpy(last, in_buf, rest);
+        bcg729->encode(codec->enc, last, out_buf, &frameSize);
         out_size += G729_BYTES_PER_FRAME;
     }
 
