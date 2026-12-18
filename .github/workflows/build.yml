@@ -1,10 +1,26 @@
 name: build
+# reusable: builds the Debian packages for each distribution,
+# then runs the codec tests (test: true) or uploads the packages (release: true)
 on:
-  push:
-    branches:
-      - "*"
-    tags:
-      - 'v*'
+  workflow_call:
+    inputs:
+      test:
+        type: boolean
+        default: false
+      release:
+        type: boolean
+        default: false
+    secrets:
+      GPG_PRIVATE_KEY:
+        required: false
+      GPG_PASSPHRASE:
+        required: false
+      DEB_AWS_ACCESS_KEY_ID:
+        required: false
+      DEB_AWS_SECRET_ACCESS_KEY:
+        required: false
+      DEB_AWS_ENDPOINT:
+        required: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,19 +46,34 @@ jobs:
 
       - name: install build deps
         run: apt -y --no-install-recommends build-dep .
+      - name: set package version from release tag
+        if: inputs.release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          URL: ${{ github.event.release.html_url }}
+          DEBFULLNAME: ${{ github.event.release.author.login }}
+          DEBEMAIL: ${{ github.event.release.author.login }}@users.noreply.github.com
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "release tag '$TAG' is not vX.Y.Z" >&2; exit 1;; esac
+          dch -v "${TAG#v}" -D stable "release $TAG: $URL"
+          head -5 debian/changelog
       - name: build
         run: dpkg-buildpackage -us -uc -b
 
       - name: install test deps
+        if: inputs.test
         # AddressSanitizer runtime of clang, for the C++ module test (gcc's comes with build-essential)
         run: apt -y --no-install-recommends install libclang-rt-dev
       - name: test
+        if: inputs.test
         run: >
           cmake -S . -B build-tests -DG729BCG_BUILD_TESTS=ON &&
           cmake --build build-tests -j$(nproc) &&
           ctest --test-dir build-tests --output-on-failure
 
-      - uses: yeti-switch/upload-debian-pkg-action@v2
+      - name: upload packages
+        if: inputs.release
+        uses: yeti-switch/upload-debian-pkg-action@v2
         with:
           pkgs: '../*.deb'
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
@@ -52,4 +83,3 @@ jobs:
           s3_endpoint_url: ${{ secrets.DEB_AWS_ENDPOINT }}
           s3_codename: ${{ matrix.distribution }}
           s3_prefix: '1.15'
-        if: startsWith(github.ref, 'refs/tags/v')

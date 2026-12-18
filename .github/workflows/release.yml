@@ -1,0 +1,15 @@
+name: release
+# publish a release in the GitHub UI with a new tag vX.Y.Z:
+# builds the packages with that version and uploads them to the repository
+on:
+  release:
+    types: [published]
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    uses: ./.github/workflows/build.yml
+    with:
+      release: true
+    secrets: inherit
