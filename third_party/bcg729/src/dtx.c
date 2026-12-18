@@ -425,7 +425,7 @@ void encodeSIDFrame(bcg729DTXChannelContextStruct *DTXChannelContext, word16_t *
 		*bitStreamLength = 2;
 		bitStream[0] = (((parameters[0]&0x01)<<7)  /* L0 1 bit */
 			| ((parameters[1]&0x1F)<<2) /* L1 5 bits */
-			| ((parameters[2]>>2)%0x03)); /* L2 is 4 bits 2 MSB in this byte */
+			| ((parameters[2]>>2)&0x03)); /* L2 is 4 bits 2 MSB in this byte (was %0x03, see bcg729-changes.md) */
 		bitStream[1] = (((parameters[2]&0x03)<<6) /* 2 LSB of 4 bits L2 */
 			| ((quantizedResidualEnergy&0x1F)<<1)); /* Gain 5 bits, last bit is left to 0 */
 	} else {

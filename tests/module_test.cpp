@@ -7,8 +7,9 @@
  *    prompts give partial frames): one 10 byte frame per started 80 samples
  *  - decode of every payload size: output exactly the size sems pre-computes with
  *    bytes2samples, never more
- * Buffers are allocated with the exact size plus a guard checked after each call
- * (and run under AddressSanitizer when available).
+ * Inputs end right before an inaccessible page, so a read past them crashes even inside
+ * the codec, which is not built with AddressSanitizer; outputs have the exact size plus
+ * guard bytes checked after each call (and g729.cpp runs under ASan when available).
  */
 #include "log.h"
 #include "amci/amci.h"
@@ -18,6 +19,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <string>
 #include <vector>
 
@@ -58,6 +61,33 @@ static unsigned char *guarded(unsigned size)
 {
     unsigned char *p = (unsigned char *)malloc(size + GUARD_BYTES);
     memset(p + size, GUARD, GUARD_BYTES);
+    return p;
+}
+
+/* memory ending at an inaccessible page: input of `size` bytes is placed right before it */
+struct fenced_t {
+    unsigned char *base;
+    size_t len;  /* accessible bytes */
+};
+
+static fenced_t fence_create(size_t max_size)
+{
+    size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    fenced_t f;
+    f.len = (max_size + page - 1) / page * page;
+    void *p = mmap(nullptr, f.len + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED || mprotect((unsigned char *)p + f.len, page, PROT_NONE)) {
+        perror("fence");
+        exit(2);
+    }
+    f.base = (unsigned char *)p;
+    return f;
+}
+
+static unsigned char *fence_place(const fenced_t &f, const unsigned char *data, size_t size)
+{
+    unsigned char *p = f.base + f.len - size;
+    memcpy(p, data, size);
     return p;
 }
 
@@ -111,22 +141,22 @@ static void test_load()
     CHECK(load("") == 0 && log_count[L_WARN] == 0 && used(best->name), "empty G729BCG_IMPL: automatic selection expected");
 }
 
+static const unsigned MAX_INPUT = 4000;
+static fenced_t input_fence;
+
 static void test_encode(amci_codec_t *c, long h, const char *impl)
 {
-    for (unsigned size = 0; size <= 4000; size++) {
+    for (unsigned size = 0; size <= MAX_INPUT; size++) {
         unsigned expect = (size / 2 + 79) / 80 * 10; /* every started frame */
         std::vector<unsigned char> in(size ? size : 1);
         for (unsigned i = 0; i < size; i++)
             in[i] = rand();
-        /* exact input size: anything read past it is caught by ASan */
-        unsigned char *pcm = (unsigned char *)malloc(size ? size : 1);
-        memcpy(pcm, in.data(), size);
+        unsigned char *pcm = fence_place(input_fence, in.data(), size);
         unsigned char *out = guarded(expect);
         int n = c->encode(out, pcm, size, 1, 8000, h);
         CHECK(n == (int)expect, "%s: encode(%u) returned %d, expected %u", impl, size, n, expect);
         CHECK(guard_intact(out, expect), "%s: encode(%u) wrote past %u bytes", impl, size, expect);
         free(out);
-        free(pcm);
     }
 }
 
@@ -137,21 +167,22 @@ static void test_decode(amci_codec_t *c, long h, const char *impl)
         unsigned expect = 2 * ((size / 10) * 80 + (size % 10 == 2 ? 80 : 0));
         CHECK(out_bytes == expect, "%s: bytes2samples(%u) = %u samples, expected %u",
             impl, size, out_bytes / 2, expect / 2);
-        unsigned char *payload = (unsigned char *)malloc(size ? size : 1);
+        std::vector<unsigned char> in(size ? size : 1);
         for (unsigned i = 0; i < size; i++)
-            payload[i] = rand();
+            in[i] = rand();
+        unsigned char *payload = fence_place(input_fence, in.data(), size);
         unsigned char *out = guarded(out_bytes);
         int n = c->decode(out, payload, size, 1, 8000, h);
         CHECK(n == (int)out_bytes, "%s: decode(%u) returned %d, expected %u", impl, size, n, out_bytes);
         CHECK(guard_intact(out, out_bytes), "%s: decode(%u) wrote past %u bytes", impl, size, out_bytes);
         free(out);
-        free(payload);
     }
 }
 
 int main()
 {
     srand(1);
+    input_fence = fence_create(MAX_INPUT);
     test_load();
 
     for (const bcg729_impl_t *const *pi = bcg729_impls; *pi; pi++) {

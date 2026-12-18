@@ -14,7 +14,8 @@ optional: `G729BCG_IMPL=base|v2|v3` in the environment of sems forces a build
 ## bcg729
 
 [bcg729] 1.1.2 with local optimizations and fixes is in `third_party/bcg729` (git subtree,
-`git diff 24d8436 HEAD:third_party/bcg729` shows the changes), linked statically.
+`git diff 24d8436 HEAD:third_party/bcg729` shows the changes, fixes to upstream code are
+described in [bcg729-changes.md](bcg729-changes.md)), linked statically.
 It is built for x86-64, x86-64-v2 and x86-64-v3; the module picks the best one for the CPU
 unless `G729BCG_IMPL` is set.
 

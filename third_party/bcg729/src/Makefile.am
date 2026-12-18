@@ -58,6 +58,8 @@ private_headers= adaptativeCodebookSearch.h \
                 LP2LSPConversion.h \
                 LPSynthesisFilter.h \
                 LSPQuantization.h \
+                LSPQuantizationSIMD.h \
+                fixedCodebookSearchSIMD.h \
                 postFilter.h \
                 postProcessing.h \
                 preProcessing.h \
