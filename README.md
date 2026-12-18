@@ -9,20 +9,32 @@
 
 add `module "g729bcg"{}` in the `modules` section in `sems.conf`
 
-## Installation via Package (bullseye)
+optional: `G729BCG_IMPL=base|v2|v3` in the environment of sems forces a build
+
+## bcg729
+
+[bcg729] 1.1.2 with local optimizations and fixes is in `third_party/bcg729` (git subtree,
+`git diff 24d8436 HEAD:third_party/bcg729` shows the changes, fixes to upstream code are
+described in [bcg729-changes.md](bcg729-changes.md)), linked statically.
+It is built for x86-64, x86-64-v2 and x86-64-v3; the module picks the best one for the CPU
+unless `G729BCG_IMPL` is set.
+
+`sems-bcg729-bench` measures codec capacity (channels per CPU) on the current machine, see `-h`.
+
+## Installation via Package (trixie)
 ```sh
-# echo "deb [arch=amd64] https://deb.yeti-switch.org/debian/1.14 bookworm main" > /etc/apt/sources.list.d/yeti.list
+# echo "deb [arch=amd64] https://deb.yeti-switch.org/debian/1.15 trixie main" > /etc/apt/sources.list.d/yeti.list
 # wget http://deb.yeti-switch.org/yeti.gpg -O /etc/apt/trusted.gpg.d/deb.yeti-switch.org.asc
 # apt update
 # apt install sems-modules-g729-bcg
 ```
 check [Documentation] for additional versions/distributions info
 
-## Building from sources (bullseye/bookworm)
+## Building from sources (trixie/forky)
 
 ### install prerequisites
 ```sh
-# apt install git cmake build-essential devscripts
+# apt install git cmake clang build-essential devscripts
 ```
 
 ### get sources
@@ -41,5 +53,13 @@ $ cd sems-modules-g729-bcg
 $ dpkg-buildpackage -us -uc -b
 ```
 
+### run tests
+```sh
+$ cmake -S . -B build-tests -DG729BCG_BUILD_TESTS=ON
+$ cmake --build build-tests -j$(nproc)
+$ ctest --test-dir build-tests --output-on-failure
+```
+
 [Yeti]:http://yeti-switch.org/
+[bcg729]:https://github.com/BelledonneCommunications/bcg729
 [Documentation]:https://yeti-switch.org/docs/en/

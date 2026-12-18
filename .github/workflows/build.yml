@@ -11,7 +11,7 @@ jobs:
     container: debian:${{ matrix.distribution }}
     strategy:
       matrix:
-       distribution: [bookworm, trixie, forky]
+       distribution: [trixie, forky]
     steps:
       - name: install aux deps
         run: apt update && apt -y --no-install-recommends install git ca-certificates curl gpg wget
@@ -26,12 +26,21 @@ jobs:
       - run: apt update
 
       - name: clone repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: install build deps
         run: apt -y --no-install-recommends build-dep .
       - name: build
         run: dpkg-buildpackage -us -uc -b
+
+      - name: install test deps
+        # AddressSanitizer runtime of clang, for the C++ module test (gcc's comes with build-essential)
+        run: apt -y --no-install-recommends install libclang-rt-dev
+      - name: test
+        run: >
+          cmake -S . -B build-tests -DG729BCG_BUILD_TESTS=ON &&
+          cmake --build build-tests -j$(nproc) &&
+          ctest --test-dir build-tests --output-on-failure
 
       - uses: yeti-switch/upload-debian-pkg-action@v2
         with:

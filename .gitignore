@@ -5,3 +5,4 @@ debian/files
 debian/*debhelper*
 debian/sems-modules-g729-bcg*
 
+build-tests

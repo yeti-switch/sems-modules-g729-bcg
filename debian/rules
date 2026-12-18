@@ -8,8 +8,17 @@ dh_args=--buildsystem=cmake --builddirectory=$(BUILD_DIR)
 #dh_opts=$(addprefix -O,$(dh_args))
 #cmake_opts=-DCMAKE_CXX_COMPILER=icc -DCMAKE_C_COMPILER=icc
 
+# sems the module is built against, as major.minor
+SEMS_VERSION := $(shell dpkg-query -W -f='$${Version}' libsems1-dev 2>/dev/null | cut -d. -f1,2)
+
 %:
 	dh $@ $(dh_args)
+
+# the module does not link libsems (it gets the sems symbols from the process), so
+# shlibs gives no bound: require at least the sems it was built against
+override_dh_gencontrol:
+	@test -n "$(SEMS_VERSION)" || { echo "libsems1-dev version not found" >&2; exit 1; }
+	dh_gencontrol -- "-Vsems:Depends=sems (>= $(SEMS_VERSION))"
 
 #override_dh_shlibdeps:
 #	@echo "skip shlibdeps"
