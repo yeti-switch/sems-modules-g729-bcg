@@ -36,6 +36,16 @@ include(${SEMS_CMAKE_DIR}/module.rules.txt)
 # must see the same ones; only for the module, not for the bcg729 C code
 target_compile_options(sems_${sems_module_name}_obj PRIVATE ${SEMS_CFLAGS_OTHER})
 
+# installed in plug-in/sems-modules-g729-bcg/, not plug-in/, as every codec module package; sems loads it
+# with module "sems-modules-g729-bcg/g729bcg" {}. module.rules.txt installs to plug-in/ (fixed): move it
+# from there, right after
+install(CODE "
+	set(dir \"\$ENV{DESTDIR}${SEMS_EXEC_PREFIX}/${SEMS_LIBDIR}/sems/plug-in\")
+	file(MAKE_DIRECTORY \"\${dir}/sems-modules-g729-bcg\")
+	file(RENAME \"\${dir}/${sems_module_name}.so\" \"\${dir}/sems-modules-g729-bcg/${sems_module_name}.so\")
+	message(STATUS \"Moved to: \${dir}/sems-modules-g729-bcg/${sems_module_name}.so\")
+")
+
 # codec benchmark / channel capacity estimation, installed with the module
 find_package(Threads REQUIRED)
 add_executable(sems-bcg729-bench tools/sems-bcg729-bench.c)

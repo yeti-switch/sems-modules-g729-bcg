@@ -10,5 +10,6 @@ Section: net
 Architecture: amd64
 Depends: ${sems:Depends}, ${shlibs:Depends}, ${misc:Depends}
 Description: g729 codec for SEMS project
-	bcg729 wrapper for SEMS (bcg729 statically linked), with
+	bcg729 wrapper for SEMS (bcg729 statically linked), installed as
+	plug-in/sems-modules-g729-bcg/g729bcg.so, with
 	sems-bcg729-bench to measure the codec capacity of a machine

@@ -26,6 +26,12 @@
  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
+/* log.h falls back to its own LOG_BUFFER_LEN, while SEMS sizes log_buf with the one it
+   is built with: the build must pass SEMS's value (pkg-config libsems), or a long log line
+   writes past the end of log_buf */
+#ifndef LOG_BUFFER_LEN
+#error "LOG_BUFFER_LEN is not set: SEMS's compile definitions are missing"
+#endif
 #include "log.h"
 #include "amci/amci.h"
 #include "amci/codecs.h"

@@ -82,4 +82,4 @@ jobs:
           s3_secret_access_key: ${{ secrets.DEB_AWS_SECRET_ACCESS_KEY }}
           s3_endpoint_url: ${{ secrets.DEB_AWS_ENDPOINT }}
           s3_codename: ${{ matrix.distribution }}
-          s3_prefix: '1.15'
+          s3_prefix: 'modules'
