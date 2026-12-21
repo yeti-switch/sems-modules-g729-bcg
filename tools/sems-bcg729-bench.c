@@ -205,7 +205,7 @@ static void usage(const char *name)
            "\n"
            "G.729 encoder+decoder throughput of the bcg729 build used by the sems g729bcg module.\n"
            "\n"
-           "  -i impl      implementation: base, v2, v3, or 'all' for every one this CPU supports\n"
+           "  -i impl      implementation: base, sse42, avx2, or 'all' for every one this CPU supports\n"
            "               (default: the one the module selects on this CPU; G729BCG_IMPL is\n"
            "               honoured, but sems reads it from its own environment, not this one)\n"
            "  -c channels  simulated two-way channels per thread, each with its own codec state\n"

@@ -93,8 +93,8 @@ static const char *variant_isa(const char *variant)
         const char *variant, *isa;
     } isa[] = {
         { "base", "SSE2 (x86-64)" },
-        { "v2", "SSE4.2 (x86-64-v2)" },
-        { "v3", "AVX2 (x86-64-v3)" },
+        { "sse42", "SSE4.2 (x86-64-v2)" },
+        { "avx2", "AVX2 (x86-64-v3)" },
     };
     for (const auto &i : isa)
         if (!strcmp(variant, i.variant))

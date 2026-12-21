@@ -21,20 +21,20 @@
     };
 
 BCG729_VARIANT(base)
-#ifdef BCG729_HAVE_V2
-BCG729_VARIANT(v2)
+#ifdef BCG729_HAVE_SSE42
+BCG729_VARIANT(sse42)
 #endif
-#ifdef BCG729_HAVE_V3
-BCG729_VARIANT(v3)
+#ifdef BCG729_HAVE_AVX2
+BCG729_VARIANT(avx2)
 #endif
 
 const bcg729_impl_t *const bcg729_impls[] = {
     &impl_base,
-#ifdef BCG729_HAVE_V2
-    &impl_v2,
+#ifdef BCG729_HAVE_SSE42
+    &impl_sse42,
 #endif
-#ifdef BCG729_HAVE_V3
-    &impl_v3,
+#ifdef BCG729_HAVE_AVX2
+    &impl_avx2,
 #endif
     NULL
 };
@@ -43,14 +43,14 @@ int bcg729_impl_supported(const bcg729_impl_t *impl)
 {
     if (!impl)
         return 0;
-#if defined(__x86_64__) && (defined(BCG729_HAVE_V2) || defined(BCG729_HAVE_V3))
+#if defined(__x86_64__) && (defined(BCG729_HAVE_SSE42) || defined(BCG729_HAVE_AVX2))
     __builtin_cpu_init();
-#ifdef BCG729_HAVE_V2
-    if (impl == &impl_v2)
+#ifdef BCG729_HAVE_SSE42
+    if (impl == &impl_sse42)
         return __builtin_cpu_supports("x86-64-v2");
 #endif
-#ifdef BCG729_HAVE_V3
-    if (impl == &impl_v3)
+#ifdef BCG729_HAVE_AVX2
+    if (impl == &impl_avx2)
         return __builtin_cpu_supports("x86-64-v3");
 #endif
 #endif

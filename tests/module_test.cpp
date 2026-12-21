@@ -67,8 +67,8 @@ static void check_description(const char *variant)
     static const struct {
         const char *variant, *level;
     } levels[] = {
-        { "base", "(x86-64)" },    { "v2", "(x86-64-v2)" },       { "sse42", "(x86-64-v2)" }, { "v3", "(x86-64-v3)" },
-        { "avx2", "(x86-64-v3)" }, { "v4", "(x86-64-v4)" },       { "upstream", "(x86-64)" }, { "float", "(x86-64)" },
+        { "base", "(x86-64)" },    { "sse42", "(x86-64-v2)" },       { "sse42", "(x86-64-v2)" }, { "avx2", "(x86-64-v3)" },
+        { "avx2", "(x86-64-v3)" }, { "avx512", "(x86-64-v4)" },       { "upstream", "(x86-64)" }, { "float", "(x86-64)" },
     };
     const char *level = "?";
     for (const auto &l : levels)

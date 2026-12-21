@@ -33,7 +33,7 @@ set(BCG729_API
 
 # variant name -> -march value; base is always first and always built
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-	set(BCG729_VARIANT_LIST base:x86-64 v2:x86-64-v2 v3:x86-64-v3)
+	set(BCG729_VARIANT_LIST base:x86-64 sse42:x86-64-v2 avx2:x86-64-v3)
 else()
 	set(BCG729_VARIANT_LIST base:)
 endif()

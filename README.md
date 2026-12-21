@@ -11,7 +11,7 @@ add `module "sems-modules-g729-bcg/g729bcg"{}` in the `modules` section in `sems
 the module is installed in `/usr/lib/sems/plug-in/sems-modules-g729-bcg/`, a directory of its own as for
 every codec module package
 
-optional: `G729BCG_IMPL=base|v2|v3` in the environment of sems forces a build
+optional: `G729BCG_IMPL=base|sse42|avx2` in the environment of sems forces a build
 
 ## bcg729
 
