@@ -11,7 +11,15 @@ add `module "sems-modules-g729-bcg/g729bcg"{}` in the `modules` section in `sems
 the module is installed in `/usr/lib/sems/plug-in/sems-modules-g729-bcg/`, a directory of its own as for
 every codec module package
 
-optional: `G729BCG_IMPL=base|sse42|avx2` in the environment of sems forces a build
+optional, the codec build, in the module's section (sems with `amci_configure`):
+```
+module "sems-modules-g729-bcg/g729bcg" {
+    implementation = avx2    # base, sse42, avx2: instead of the best one for the CPU
+}
+```
+A build this CPU cannot run, an unknown one or an unknown option stops sems from starting
+(the error is logged). Without it, `G729BCG_IMPL=...` in the environment of sems forces a build (one the
+CPU cannot run is ignored, with a warning).
 
 ## bcg729
 

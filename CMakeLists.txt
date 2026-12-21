@@ -34,16 +34,36 @@ include(${CMAKE_SOURCE_DIR}/cmake/bcg729.cmake)
 
 # SYSTEM: no warnings from the sems headers and the third party ones they include
 include_directories(SYSTEM ${SEMS_INCLUDE_DIRS})
+
+# libconfuse, for the module's section in sems.conf: the static copy sems itself is built with
+# (sems-external-libs-dev: /usr/include/sems/third, /usr/lib/sems/third), linked into the module
+# with its symbols hidden. SEMS_THIRD_PREFIX: where that package is (default /usr)
+if(NOT SEMS_THIRD_PREFIX)
+	set(SEMS_THIRD_PREFIX /usr)
+endif()
+find_path(CONFUSE_INCLUDE_DIR confuse.h PATHS ${SEMS_THIRD_PREFIX}/include/sems/third NO_DEFAULT_PATH)
+find_library(CONFUSE_LIBRARY libconfuse.a PATHS ${SEMS_THIRD_PREFIX}/lib/sems/third NO_DEFAULT_PATH)
+if(NOT CONFUSE_INCLUDE_DIR OR NOT CONFUSE_LIBRARY)
+	message(FATAL_ERROR "libconfuse of sems-external-libs-dev not found in ${SEMS_THIRD_PREFIX}: "
+		"install sems-external-libs-dev, or set SEMS_THIRD_PREFIX")
+endif()
+# confuse.h alone: that directory has the headers of other libraries sems bundles too (spandsp...),
+# which must not take the place of the module's own
+configure_file(${CONFUSE_INCLUDE_DIR}/confuse.h ${CMAKE_BINARY_DIR}/confuse-include/confuse.h COPYONLY)
+set(CONFUSE_INCLUDE_DIR ${CMAKE_BINARY_DIR}/confuse-include)
 include_directories(${CMAKE_SOURCE_DIR} ${BCG729_DIR}/include)
 add_definitions(-DBCG729_STATIC)
 
 set(g729bcg_SRCS g729.cpp)
 set(sems_module_name g729bcg)
-set(sems_module_libs bcg729_dispatch)
+set(sems_module_libs bcg729_dispatch ${CONFUSE_LIBRARY})
 include(${SEMS_CMAKE_DIR}/module.rules.txt)
 # the defines sems itself is built with (LOG_BUFFER_LEN among others): the sems headers
 # must see the same ones; only for the module, not for the bcg729 C code
 target_compile_options(sems_${sems_module_name}_obj PRIVATE ${SEMS_CFLAGS_OTHER})
+target_include_directories(sems_g729bcg_obj BEFORE PRIVATE ${CONFUSE_INCLUDE_DIR})
+# libconfuse kept out of the dynamic symbol table: sems has its own copy
+target_link_options(sems_g729bcg PRIVATE "LINKER:--exclude-libs,libconfuse.a")
 
 # installed in plug-in/sems-modules-g729-bcg/, not plug-in/, as every codec module package; sems loads it
 # with module "sems-modules-g729-bcg/g729bcg" {}. module.rules.txt installs to plug-in/ (fixed): move it

@@ -25,6 +25,10 @@
 #include <vector>
 
 extern amci_exports_t amci_exports;
+#ifdef AMCI_CONFIGURE
+/* defined by AMCI_CONFIGURE in the module */
+extern "C" int amci_configure(const char *config);
+#endif
 
 /* sems_stub implementation */
 static int log_count[L_DBG + 1];
@@ -208,11 +212,65 @@ static void test_decode(amci_codec_t *c, long h, const char *impl)
     }
 }
 
+/*
+ * The module's section in sems.conf (amci_configure, before module_load): implementation selects
+ * the build; an unknown or unsupported one, an unknown option or a syntax error fails, with an
+ * error logged. Ends with automatic selection again.
+ */
+static void test_configure(const bcg729_impl_t *best)
+{
+#ifdef AMCI_CONFIGURE
+    int errors = log_count[L_ERR];
+    CHECK(amci_configure("") == 0 && amci_configure(nullptr) == 0 && log_count[L_ERR] == errors,
+          "empty configuration refused");
+    CHECK(amci_exports.module_load() == 0 && last_log[L_INFO].find(best->name) != std::string::npos &&
+              last_log[L_INFO].find("configured") == std::string::npos,
+          "without implementation: '%s' expected (%s)", best->name, last_log[L_INFO].c_str());
+
+    /* every build the CPU runs, configured */
+    for (const bcg729_impl_t *const *p = bcg729_impls; *p; p++) {
+        if (!bcg729_impl_supported(*p))
+            continue;
+        std::string cfg = std::string("implementation = ") + (*p)->name;
+        CHECK(amci_configure(cfg.c_str()) == 0 && log_count[L_ERR] == errors, "'%s' refused", cfg.c_str());
+        CHECK(amci_exports.module_load() == 0 &&
+                  last_log[L_INFO].find(std::string("'") + (*p)->name + "'") != std::string::npos &&
+                  last_log[L_INFO].find("configured") != std::string::npos,
+              "'%s' not used (%s)", cfg.c_str(), last_log[L_INFO].c_str());
+    }
+
+    /* refused, each with an error */
+    const char *bad[] = { "implementation = avx1024", "implementation = \"\"", "complexity = 2",
+                          "implementation = avx2 implementation", "implementation = {" };
+    for (const char *cfg : bad) {
+        errors = log_count[L_ERR];
+        CHECK(amci_configure(cfg) != 0 && log_count[L_ERR] > errors, "'%s' accepted (or no error logged)", cfg);
+    }
+    for (const bcg729_impl_t *const *p = bcg729_impls; *p; p++) {
+        if (bcg729_impl_supported(*p))
+            continue;
+        std::string cfg = std::string("implementation = ") + (*p)->name;
+        errors          = log_count[L_ERR];
+        CHECK(amci_configure(cfg.c_str()) != 0 && log_count[L_ERR] > errors,
+              "'%s', not supported by this CPU, accepted", cfg.c_str());
+    }
+
+    /* automatic selection again */
+    CHECK(amci_configure("") == 0 && amci_exports.module_load() == 0 &&
+              last_log[L_INFO].find(best->name) != std::string::npos,
+          "back to automatic selection: '%s' expected", best->name);
+#else
+    (void)best;
+    printf("sems headers without AMCI_CONFIGURE: configuration not tested\n");
+#endif
+}
+
 int main()
 {
     srand(1);
     input_fence = fence_create(MAX_INPUT);
     test_load();
+    test_configure(bcg729_select(nullptr));
 
     for (const bcg729_impl_t *const *pi = bcg729_impls; *pi; pi++) {
         const bcg729_impl_t *impl = *pi;

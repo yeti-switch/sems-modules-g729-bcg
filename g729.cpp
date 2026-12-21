@@ -35,6 +35,8 @@
 #include "log.h"
 #include "amci/amci.h"
 #include "amci/codecs.h"
+#include <confuse.h>
+#include <cstdarg>
 #include <cstdio>
 
 #include <stdio.h>
@@ -102,6 +104,62 @@ static const char *variant_isa(const char *variant)
     return variant;
 }
 
+/*
+ * The module's section in sems.conf (sems with amci_configure, see amci.h), parsed before
+ * module_load:
+ *
+ *   module "sems-modules-g729-bcg/g729bcg" {
+ *       implementation = avx2    # the codec build: base, sse42, avx2
+ *   }
+ *
+ * implementation: the build to use instead of the best for the CPU (and of G729BCG_IMPL); one this CPU
+ * cannot run, an unknown one, or an unknown option fails the loading of the module, and so the
+ * start of sems.
+ */
+static const bcg729_impl_t *configured = nullptr;
+
+static void config_error(cfg_t *, const char *fmt, va_list ap)
+{
+    char buf[256];
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    ERROR("g729: configuration: %s", buf);
+}
+
+static int module_configure(const char *config)
+{
+    cfg_opt_t opts[] = { CFG_STR("implementation", nullptr, CFGF_NODEFAULT), CFG_END() };
+    cfg_t    *cfg    = cfg_init(opts, CFGF_NONE);
+    if (!cfg)
+        return -1;
+    cfg_set_error_function(cfg, config_error);
+
+    configured = nullptr;
+    int ret    = cfg_parse_buf(cfg, config ? config : "") == CFG_SUCCESS ? 0 : -1;
+    if (!ret && cfg_size(cfg, "implementation")) {
+        const char *name = cfg_getstr(cfg, "implementation");
+        const bcg729_impl_t  *impl = bcg729_impl_find(name);
+        if (!impl) {
+            char names[96] = "";
+            for (const bcg729_impl_t *const *i = bcg729_impls; *i; i++)
+                snprintf(names + strlen(names), sizeof(names) - strlen(names), "%s%s", i == bcg729_impls ? "" : ", ",
+                         (*i)->name);
+            ERROR("g729: configuration: implementation '%s' is unknown (%s)", name, names);
+            ret = -1;
+        } else if (!bcg729_impl_supported(impl)) {
+            ERROR("g729: configuration: implementation '%s' is not supported by this CPU", name);
+            ret = -1;
+        } else {
+            configured = impl;
+        }
+    }
+    cfg_free(cfg);
+    return ret;
+}
+
+#ifdef AMCI_CONFIGURE
+AMCI_CONFIGURE(module_configure)
+#endif
+
 BEGIN_EXPORTS( "g729", g729_load, AMCI_NO_MODULEDESTROY)
 
     BEGIN_CODECS
@@ -121,21 +179,25 @@ BEGIN_EXPORTS( "g729", g729_load, AMCI_NO_MODULEDESTROY)
 END_EXPORTS
 
 /*
- * The variant for this CPU, or the one forced by G729BCG_IMPL in the environment.
- * No sems.conf option: an amci module gets no configuration from sems.
+ * The variant for this CPU, or the one forced by G729BCG_IMPL in the environment, unless one is configured in sems.conf
+ * (module_configure()).
  */
 static int g729_load(void)
 {
-    int forced;
-    const char *env = getenv("G729BCG_IMPL");
+    int         forced = 0;
+    const char *env    = getenv("G729BCG_IMPL");
 
-    bcg729 = bcg729_select(&forced);
-    if (env && *env && !forced)
-        WARN("g729: G729BCG_IMPL='%s' is unknown or not supported by this CPU, ignored", env);
+    if (configured) {
+        bcg729 = configured;
+    } else {
+        bcg729 = bcg729_select(&forced);
+        if (env && *env && !forced)
+            WARN("g729: G729BCG_IMPL='%s' is unknown or not supported by this CPU, ignored", env);
+    }
     INFO("g729: using bcg729 '%s' implementation%s", bcg729->name,
-         forced ? " (forced by G729BCG_IMPL)" : "");
+         configured ? " (configured)" : forced ? " (forced by G729BCG_IMPL)" : "");
     snprintf(module_description, sizeof(module_description), "bcg729: %s build%s",
-             variant_isa(bcg729->name), forced ? ", forced by G729BCG_IMPL" : "");
+             variant_isa(bcg729->name), configured ? ", configured" : forced ? ", forced by G729BCG_IMPL" : "");
     return 0;
 }
 
