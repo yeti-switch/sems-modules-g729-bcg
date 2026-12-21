@@ -54,6 +54,34 @@ static int failures;
     } \
 } while (0)
 
+#ifdef AMCI_DESCRIPTION
+/* defined by AMCI_DESCRIPTION in the module */
+extern "C" const char *amci_description(void);
+#endif
+
+/* the module description (core.show.modules) names the instruction set of the build in use:
+   its -march level */
+static void check_description(const char *variant)
+{
+#ifdef AMCI_DESCRIPTION
+    static const struct {
+        const char *variant, *level;
+    } levels[] = {
+        { "base", "(x86-64)" },    { "v2", "(x86-64-v2)" },       { "sse42", "(x86-64-v2)" }, { "v3", "(x86-64-v3)" },
+        { "avx2", "(x86-64-v3)" }, { "v4", "(x86-64-v4)" },       { "upstream", "(x86-64)" }, { "float", "(x86-64)" },
+    };
+    const char *level = "?";
+    for (const auto &l : levels)
+        if (!strcmp(variant, l.variant))
+            level = l.level;
+    const char *d = amci_description();
+    CHECK(d && strstr(d, level) && strstr(d, " build"), "module description '%s' does not name the instruction set of '%s' %s",
+          d ? d : "(null)", variant, level);
+#else
+    (void)variant;
+#endif
+}
+
 static const unsigned char GUARD = 0xa5;
 static const unsigned GUARD_BYTES = 64;
 
@@ -135,6 +163,7 @@ static void test_load()
         else
             CHECK(log_count[L_WARN] == 1 && used(best->name),
                 "G729BCG_IMPL=%s: unsupported on this cpu, a WARN and '%s' expected", impl->name, best->name);
+        check_description(bcg729_impl_supported(impl) ? impl->name : best->name);
     }
 
     CHECK(load("avx512") == 0 && log_count[L_WARN] == 1 && used(best->name), "unknown G729BCG_IMPL: WARN and fallback expected");

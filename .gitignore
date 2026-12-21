@@ -6,3 +6,4 @@ debian/*debhelper*
 debian/sems-modules-g729-bcg*
 
 build-tests
+debian/changelog

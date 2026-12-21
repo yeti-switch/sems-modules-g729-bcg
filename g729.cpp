@@ -35,6 +35,7 @@
 #include "log.h"
 #include "amci/amci.h"
 #include "amci/codecs.h"
+#include <cstdio>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,6 +71,37 @@ static int g729_load(void);
 /* bcg729 build selected for the current CPU in g729_load() */
 static const bcg729_impl_t *bcg729 = nullptr;
 
+/*
+ * Description of the module in core.show.modules (sems with amci_description, see amci.h): the
+ * instruction set of the codec build g729_load() selected for the CPU, or G729BCG_IMPL forced
+ */
+static char module_description[160];
+
+static const char *module_description_get(void)
+{
+    return module_description;
+}
+
+#ifdef AMCI_DESCRIPTION
+AMCI_DESCRIPTION(module_description_get)
+#endif
+
+/* instruction set of a codec build, by its variant name (the -march of cmake/bcg729.cmake) */
+static const char *variant_isa(const char *variant)
+{
+    static const struct {
+        const char *variant, *isa;
+    } isa[] = {
+        { "base", "SSE2 (x86-64)" },
+        { "v2", "SSE4.2 (x86-64-v2)" },
+        { "v3", "AVX2 (x86-64-v3)" },
+    };
+    for (const auto &i : isa)
+        if (!strcmp(variant, i.variant))
+            return i.isa;
+    return variant;
+}
+
 BEGIN_EXPORTS( "g729", g729_load, AMCI_NO_MODULEDESTROY)
 
     BEGIN_CODECS
@@ -102,6 +134,8 @@ static int g729_load(void)
         WARN("g729: G729BCG_IMPL='%s' is unknown or not supported by this CPU, ignored", env);
     INFO("g729: using bcg729 '%s' implementation%s", bcg729->name,
          forced ? " (forced by G729BCG_IMPL)" : "");
+    snprintf(module_description, sizeof(module_description), "bcg729: %s build%s",
+             variant_isa(bcg729->name), forced ? ", forced by G729BCG_IMPL" : "");
     return 0;
 }
 

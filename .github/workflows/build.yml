@@ -43,20 +43,27 @@ jobs:
 
       - name: clone repo
         uses: actions/checkout@v7
+        with:
+          # the whole history and the tags: debian/changelog is generated from them
+          fetch-depth: 0
 
-      - name: install build deps
-        run: apt -y --no-install-recommends build-dep .
-      - name: set package version from release tag
+      - name: generate debian/changelog
+        run: |
+          # the checkout belongs to another user than the container's root
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          debian/gen-changelog.sh
+          head -20 debian/changelog
+      - name: check package version against release tag
         if: inputs.release
         env:
           TAG: ${{ github.event.release.tag_name }}
-          URL: ${{ github.event.release.html_url }}
-          DEBFULLNAME: ${{ github.event.release.author.login }}
-          DEBEMAIL: ${{ github.event.release.author.login }}@users.noreply.github.com
         run: |
-          case "$TAG" in v[0-9]*) ;; *) echo "release tag '$TAG' is not vX.Y.Z" >&2; exit 1;; esac
-          dch -v "${TAG#v}" -D stable "release $TAG: $URL"
-          head -5 debian/changelog
+          echo "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+' || { echo "release tag '$TAG' is not vX.Y.Z" >&2; exit 1; }
+          version=$(debian/gen-changelog.sh --version)
+          [ "$version" = "${TAG#v}" ] || { echo "package version $version is not the one of tag $TAG" >&2; exit 1; }
+
+      - name: install build deps
+        run: apt -y --no-install-recommends build-dep .
       - name: build
         run: dpkg-buildpackage -us -uc -b
 

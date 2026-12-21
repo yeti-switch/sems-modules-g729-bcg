@@ -1,0 +1,68 @@
+#!/bin/sh
+# Writes debian/changelog from the git history (debian/changelog is not kept in git), so that the
+# package version, and the module version taken from it (MODULE_VERSION, core.show.modules), name
+# the commit built:
+#
+#   - one entry per release tag vX.Y.Z, version X.Y.Z, listing the subjects of the commits since
+#     the previous release tag; author and date are those of the tagged commit
+#   - commits after the last release tag: a snapshot entry X.Y.ZgitNgHASH (N commits after
+#     vX.Y.Z, at commit HASH; 0.0.0gitNgHASH before the first release), which sorts after X.Y.Z
+#     and before the next release
+#
+# Versions are digits, dots and lowercase letters only: what sems' module.rules.txt reads from
+# debian/changelog as the module version (it takes X.Y.Z, letters allowed in Z).
+#
+#   gen-changelog.sh            write debian/changelog
+#   gen-changelog.sh --version  print only the version of the top entry
+#
+# Only the first-parent history is used: merges and the squashed history of the third_party
+# subtrees are left out.
+set -eu
+
+cd "$(dirname "$0")/.."
+package=$(sed -n 's/^Source: *//p' debian/control)
+
+# release tags reachable from HEAD, oldest first
+tags=$(git tag --merged HEAD --sort=creatordate | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+last=$(printf '%s\n' "$tags" | sed '/^$/d' | tail -n 1)
+
+if [ -n "$last" ]; then
+	since=$(git rev-list --count --first-parent "$last..HEAD")
+	base=${last#v}
+else
+	since=$(git rev-list --count --first-parent HEAD)
+	base=0.0.0
+fi
+if [ "$since" -eq 0 ]; then
+	version=$base
+else
+	version=${base}git${since}g$(git rev-parse --short=7 HEAD)
+fi
+
+if [ "${1:-}" = --version ]; then
+	echo "$version"
+	exit 0
+fi
+
+# entry <version> <commit range> <commit the trailer is taken from>
+entry() {
+	echo "$package ($1) stable; urgency=medium"
+	echo
+	changes=$(git log --first-parent --no-merges --format='  * %s' "$2")
+	echo "${changes:-  * no changes}"
+	echo
+	git log -1 --format=' -- %an <%ae>  %aD' "$3"
+	echo
+}
+
+{
+	if [ "$since" -ne 0 ]; then
+		entry "$version" "${last:+$last..}HEAD" HEAD
+	fi
+	# release tags, newest first, each with the commits since the one before it
+	printf '%s\n' "$tags" | sed '/^$/d' | awk '{ a[NR] = $0 } END { for (i = NR; i > 0; i--) print a[i], a[i - 1] }' |
+		while read -r tag prev; do
+			entry "${tag#v}" "${prev:+$prev..}$tag" "$tag"
+		done
+} >debian/changelog.tmp
+mv debian/changelog.tmp debian/changelog

@@ -52,8 +52,16 @@ $ cd sems-modules-g729-bcg
 
 ### build package
 ```sh
+$ debian/gen-changelog.sh
 $ dpkg-buildpackage -us -uc -b
 ```
+`debian/changelog` is not kept in git: `debian/gen-changelog.sh` writes it from the history (the
+build also does, when it is missing): one entry per release tag `vX.Y.Z` with the commit subjects
+since the one before, and a snapshot entry `X.Y.ZgitNgHASH` for a commit `N` commits after the
+last release (`0.0.0gitNgHASH` before the first one). That is the package version, and the version
+the module reports (`core.show.modules`): the commit built. To release, publish a GitHub release
+with a new tag `vX.Y.Z` on master: the release workflow builds and uploads the packages of
+version `X.Y.Z`.
 
 ### run tests
 ```sh
