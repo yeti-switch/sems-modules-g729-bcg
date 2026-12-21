@@ -75,7 +75,7 @@ static const bcg729_impl_t *bcg729 = nullptr;
 
 /*
  * Description of the module in core.show.modules (sems with amci_description, see amci.h): the
- * instruction set of the codec build g729_load() selected for the CPU, or G729BCG_IMPL forced
+ * instruction set of the codec build g729_load() selected: configured, or the best for the CPU
  */
 static char module_description[160];
 
@@ -112,7 +112,7 @@ static const char *variant_isa(const char *variant)
  *       implementation = avx2    # the codec build: base, sse42, avx2
  *   }
  *
- * implementation: the build to use instead of the best for the CPU (and of G729BCG_IMPL); one this CPU
+ * implementation: the build to use instead of the best for the CPU; one this CPU
  * cannot run, an unknown one, or an unknown option fails the loading of the module, and so the
  * start of sems.
  */
@@ -179,25 +179,15 @@ BEGIN_EXPORTS( "g729", g729_load, AMCI_NO_MODULEDESTROY)
 END_EXPORTS
 
 /*
- * The variant for this CPU, or the one forced by G729BCG_IMPL in the environment, unless one is configured in sems.conf
- * (module_configure()).
+ * The variant configured in sems.conf (module_configure()), else the best for this CPU.
  */
 static int g729_load(void)
 {
-    int         forced = 0;
-    const char *env    = getenv("G729BCG_IMPL");
-
-    if (configured) {
-        bcg729 = configured;
-    } else {
-        bcg729 = bcg729_select(&forced);
-        if (env && *env && !forced)
-            WARN("g729: G729BCG_IMPL='%s' is unknown or not supported by this CPU, ignored", env);
-    }
+    bcg729 = configured ? configured : bcg729_select();
     INFO("g729: using bcg729 '%s' implementation%s", bcg729->name,
-         configured ? " (configured)" : forced ? " (forced by G729BCG_IMPL)" : "");
+         configured ? " (configured)" : "");
     snprintf(module_description, sizeof(module_description), "bcg729: %s build%s",
-             variant_isa(bcg729->name), configured ? ", configured" : forced ? ", forced by G729BCG_IMPL" : "");
+             variant_isa(bcg729->name), configured ? ", configured" : "");
     return 0;
 }
 

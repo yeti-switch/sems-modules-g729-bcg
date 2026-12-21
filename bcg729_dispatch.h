@@ -38,12 +38,8 @@ int bcg729_impl_supported(const bcg729_impl_t *impl);
 /* variant by name, NULL if not built */
 const bcg729_impl_t *bcg729_impl_find(const char *name);
 
-/*
- * Best variant supported by the current CPU.
- * The G729BCG_IMPL environment variable forces a variant by name if it is
- * built and supported; *forced is set to 1 in that case (may be NULL).
- */
-const bcg729_impl_t *bcg729_select(int *forced);
+/* Best variant supported by the current CPU. */
+const bcg729_impl_t *bcg729_select(void);
 
 #ifdef __cplusplus
 }

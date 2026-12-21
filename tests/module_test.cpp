@@ -2,7 +2,7 @@
  * The module as sems uses it: g729.cpp built against the sems stub (sems_stub/), driven
  * through its amci exports.
  *
- *  - module_load: automatic selection, each variant forced by G729BCG_IMPL, invalid ones
+ *  - module_load: automatic selection; each build configured as in sems.conf, invalid ones
  *  - encode of every input size, as sems passes after resampling (11.025/22.05 kHz
  *    prompts give partial frames): one 10 byte frame per started 80 samples
  *  - decode of every payload size: output exactly the size sems pre-computes with
@@ -131,16 +131,25 @@ static bool guard_intact(const unsigned char *p, unsigned size)
     return true;
 }
 
-/* module_load with G729BCG_IMPL set to impl (nullptr: unset) */
-static int load(const char *impl)
+/*
+ * module_load with the build impl configured as in sems.conf (nullptr: nothing configured, the
+ * best for the CPU); 1: sems headers without AMCI_CONFIGURE, impl cannot be chosen
+ */
+static int load(const char *impl = nullptr)
 {
-    if (impl)
-        setenv("G729BCG_IMPL", impl, 1);
-    else
-        unsetenv("G729BCG_IMPL");
     memset(log_count, 0, sizeof(log_count));
     for (auto &s : last_log)
         s.clear();
+#ifdef AMCI_CONFIGURE
+    char cfg[64] = "";
+    if (impl)
+        snprintf(cfg, sizeof(cfg), "implementation = %s", impl);
+    if (amci_configure(cfg) != 0)
+        return -1;
+#else
+    if (impl && strcmp(impl, bcg729_select()->name))
+        return 1;
+#endif
     return amci_exports.module_load();
 }
 
@@ -151,27 +160,12 @@ static bool used(const char *name)
 
 static void test_load()
 {
-    unsetenv("G729BCG_IMPL");
-    const bcg729_impl_t *best = bcg729_select(nullptr);
+    const bcg729_impl_t *best = bcg729_select();
 
-    CHECK(load(nullptr) == 0 && log_count[L_INFO] == 1 && log_count[L_WARN] == 0 && log_count[L_ERR] == 0,
-        "automatic selection: one INFO line expected");
+    CHECK(load() == 0 && log_count[L_INFO] == 1 && log_count[L_WARN] == 0 && log_count[L_ERR] == 0,
+          "automatic selection: one INFO line expected");
     CHECK(used(best->name), "automatic selection: '%s' expected (%s)", best->name, last_log[L_INFO].c_str());
-
-    for (const bcg729_impl_t *const *pi = bcg729_impls; *pi; pi++) {
-        const bcg729_impl_t *impl = *pi;
-        CHECK(load(impl->name) == 0, "G729BCG_IMPL=%s: load failed", impl->name);
-        if (bcg729_impl_supported(impl))
-            CHECK(log_count[L_WARN] == 0 && used(impl->name),
-                "G729BCG_IMPL=%s: not used (%s)", impl->name, last_log[L_INFO].c_str());
-        else
-            CHECK(log_count[L_WARN] == 1 && used(best->name),
-                "G729BCG_IMPL=%s: unsupported on this cpu, a WARN and '%s' expected", impl->name, best->name);
-        check_description(bcg729_impl_supported(impl) ? impl->name : best->name);
-    }
-
-    CHECK(load("avx512") == 0 && log_count[L_WARN] == 1 && used(best->name), "unknown G729BCG_IMPL: WARN and fallback expected");
-    CHECK(load("") == 0 && log_count[L_WARN] == 0 && used(best->name), "empty G729BCG_IMPL: automatic selection expected");
+    check_description(best->name);
 }
 
 static const unsigned MAX_INPUT = 4000;
@@ -270,7 +264,7 @@ int main()
     srand(1);
     input_fence = fence_create(MAX_INPUT);
     test_load();
-    test_configure(bcg729_select(nullptr));
+    test_configure(bcg729_select());
 
     for (const bcg729_impl_t *const *pi = bcg729_impls; *pi; pi++) {
         const bcg729_impl_t *impl = *pi;
@@ -278,7 +272,12 @@ int main()
             fprintf(stderr, "%s: not supported by this cpu, skipped\n", impl->name);
             continue;
         }
-        if (load(impl->name) != 0) {
+        const int loaded = load(impl->name);
+        if (loaded > 0) {
+            fprintf(stderr, "%s: sems headers without AMCI_CONFIGURE, cannot be chosen: skipped\n", impl->name);
+            continue;
+        }
+        if (loaded != 0) {
             CHECK(false, "%s: load failed", impl->name);
             continue;
         }

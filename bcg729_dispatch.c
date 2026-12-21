@@ -67,23 +67,10 @@ const bcg729_impl_t *bcg729_impl_find(const char *name)
     return NULL;
 }
 
-const bcg729_impl_t *bcg729_select(int *forced)
+const bcg729_impl_t *bcg729_select(void)
 {
     const bcg729_impl_t *const *p;
     const bcg729_impl_t *best = &impl_base;
-    const char *env = getenv("G729BCG_IMPL");
-
-    if (forced)
-        *forced = 0;
-
-    if (env && *env) {
-        const bcg729_impl_t *impl = bcg729_impl_find(env);
-        if (bcg729_impl_supported(impl)) {
-            if (forced)
-                *forced = 1;
-            return impl;
-        }
-    }
 
     /* variants are ordered from baseline to the most demanding */
     for (p = bcg729_impls; *p; p++) {

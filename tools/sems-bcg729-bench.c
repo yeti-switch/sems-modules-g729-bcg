@@ -206,8 +206,8 @@ static void usage(const char *name)
            "G.729 encoder+decoder throughput of the bcg729 build used by the sems g729bcg module.\n"
            "\n"
            "  -i impl      implementation: base, sse42, avx2, or 'all' for every one this CPU supports\n"
-           "               (default: the one the module selects on this CPU; G729BCG_IMPL is\n"
-           "               honoured, but sems reads it from its own environment, not this one)\n"
+           "               (default: the one the module selects on this CPU, when sems.conf\n"
+           "               configures none)\n"
            "  -c channels  simulated two-way channels per thread, each with its own codec state\n"
            "               (default 1; use some hundreds to include cache effects of a loaded server)\n"
            "  -t threads   parallel threads, 0 for one per online CPU (default 1)\n"
@@ -224,11 +224,11 @@ static void usage(const char *name)
 int main(int argc, char *argv[])
 {
     const char *impl_name = NULL;
-    int channels = 1, threads = 1, opt, selected_forced;
+    int channels = 1, threads = 1, opt;
     double seconds = 3;
     pcm_input_t input;
     char model[128];
-    const bcg729_impl_t *selected = bcg729_select(&selected_forced);
+    const bcg729_impl_t *selected = bcg729_select();
     const bcg729_impl_t *const *p;
 
     while ((opt = getopt(argc, argv, "i:c:t:d:h")) != -1) {
@@ -261,7 +261,6 @@ int main(int argc, char *argv[])
             return 2;
         }
         selected = impl;
-        selected_forced = 0;
     }
 
     if (optind < argc) {
@@ -279,9 +278,8 @@ int main(int argc, char *argv[])
     for (p = bcg729_impls; *p; p++)
         printf(" %s%s", (*p)->name, bcg729_impl_supported(*p) ? "" : "(unsupported)");
     {
-        const bcg729_impl_t *module_impl = bcg729_select(&selected_forced);
-        printf(", module selects '%s'%s\n", module_impl->name,
-               selected_forced ? " (G729BCG_IMPL of this shell, sems has its own environment)" : "");
+        const bcg729_impl_t *module_impl = bcg729_select();
+        printf(", module selects '%s'\n", module_impl->name);
     }
     printf("input: %s, %zu frames\n\n", input.name, input.frames);
 
