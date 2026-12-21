@@ -19,14 +19,9 @@ endif()
 list(APPEND CMAKE_MODULE_PATH ${SEMS_CMAKE_DIR})
 find_package(SEMS REQUIRED)
 
-# debian/changelog is not kept in git: debian/gen-changelog.sh writes it from the history.
-# module.rules.txt takes the module version from it (= the package version): written when missing
-if(NOT EXISTS ${CMAKE_SOURCE_DIR}/debian/changelog)
-	execute_process(COMMAND sh ${CMAKE_SOURCE_DIR}/debian/gen-changelog.sh RESULT_VARIABLE rc)
-	if(NOT rc EQUAL 0)
-		message(FATAL_ERROR "debian/gen-changelog.sh failed: debian/changelog is generated from git")
-	endif()
-endif()
+# debian/changelog: written from git by debian/gen-changelog.sh, again whenever HEAD moves;
+# module.rules.txt takes the module version from it
+include(${CMAKE_SOURCE_DIR}/cmake/changelog.cmake)
 
 # bcg729 from third_party/bcg729 (git subtree), built once per x86-64 level
 # and linked statically; the module picks a variant at load time.

@@ -15,15 +15,22 @@
 #   gen-changelog.sh            write debian/changelog
 #   gen-changelog.sh --version  print only the version of the top entry
 #
-# Only the first-parent history is used: merges and the squashed history of the third_party
-# subtrees are left out.
+# N counts the first-parent history (a merged pull request is one step). The entries list the
+# commits of every merged branch, without the merge commits and the squashed history of the
+# third_party subtrees ("Squashed '<dir>/' content from commit ...").
 set -eu
 
 cd "$(dirname "$0")/.."
 package=$(sed -n 's/^Source: *//p' debian/control)
 
-# release tags reachable from HEAD, oldest first
-tags=$(git tag --merged HEAD --sort=creatordate | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+# a shallow clone has neither the whole history nor the tags: the version would be wrong
+if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+	echo "$0: shallow git clone: the version is counted from the whole history and the tags" >&2
+	exit 1
+fi
+
+# release tags reachable from HEAD, lowest version first (v0.1.9 before v0.1.10)
+tags=$(git tag --merged HEAD --sort=v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
 last=$(printf '%s\n' "$tags" | sed '/^$/d' | tail -n 1)
 
 if [ -n "$last" ]; then
@@ -48,8 +55,9 @@ fi
 entry() {
 	echo "$package ($1) stable; urgency=medium"
 	echo
-	changes=$(git log --first-parent --no-merges --format='  * %s' "$2")
-	echo "${changes:-  * no changes}"
+	changes=$(git log --no-merges --invert-grep --grep="^Squashed '" --format='  * %s' "$2")
+	# printf, not echo: dash's echo would read backslashes in the subjects (\c, \n)
+	printf '%s\n' "${changes:-  * no changes}"
 	echo
 	git log -1 --format=' -- %an <%ae>  %aD' "$3"
 	echo
