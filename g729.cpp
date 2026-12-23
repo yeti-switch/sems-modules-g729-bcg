@@ -70,12 +70,12 @@ static unsigned int g729_samples2bytes(long, unsigned int);
 
 static int g729_load(void);
 
-/* bcg729 build selected for the current CPU in g729_load() */
+/* bcg729 build selected in g729_load() */
 static const bcg729_impl_t *bcg729 = nullptr;
 
 /*
  * Description of the module in core.show.modules (sems with amci_description, see amci.h): the
- * instruction set of the codec build g729_load() selected: configured, or the best for the CPU
+ * instruction set of the codec build g729_load() selected, and how: configured, auto or default
  */
 static char module_description[160];
 
@@ -109,14 +109,15 @@ static const char *variant_isa(const char *variant)
  * module_load:
  *
  *   module "sems-modules-g729-bcg/g729bcg" {
- *       implementation = avx2    # the codec build: base, sse42, avx2
+ *       implementation = avx2    # the codec build: base, sse42, avx2, or auto
  *   }
  *
- * implementation: the build to use instead of the best for the CPU; one this CPU
+ * implementation: the build to use; auto: the best for the CPU; not set: base. One this CPU
  * cannot run, an unknown one, or an unknown option fails the loading of the module, and so the
  * start of sems.
  */
-static const bcg729_impl_t *configured = nullptr;
+static const bcg729_impl_t *configured  = nullptr;
+static bool                 auto_select = false;
 
 static void config_error(cfg_t *, const char *fmt, va_list ap)
 {
@@ -133,17 +134,20 @@ static int module_configure(const char *config)
         return -1;
     cfg_set_error_function(cfg, config_error);
 
-    configured = nullptr;
+    configured  = nullptr;
+    auto_select = false;
     int ret    = cfg_parse_buf(cfg, config ? config : "") == CFG_SUCCESS ? 0 : -1;
     if (!ret && cfg_size(cfg, "implementation")) {
         const char *name = cfg_getstr(cfg, "implementation");
         const bcg729_impl_t  *impl = bcg729_impl_find(name);
-        if (!impl) {
+        if (!strcmp(name, "auto")) {
+            auto_select = true;
+        } else if (!impl) {
             char names[96] = "";
             for (const bcg729_impl_t *const *i = bcg729_impls; *i; i++)
                 snprintf(names + strlen(names), sizeof(names) - strlen(names), "%s%s", i == bcg729_impls ? "" : ", ",
                          (*i)->name);
-            ERROR("g729: configuration: implementation '%s' is unknown (%s)", name, names);
+            ERROR("g729: configuration: implementation '%s' is unknown (%s, auto)", name, names);
             ret = -1;
         } else if (!bcg729_impl_supported(impl)) {
             ERROR("g729: configuration: implementation '%s' is not supported by this CPU", name);
@@ -179,15 +183,16 @@ BEGIN_EXPORTS( "g729", g729_load, AMCI_NO_MODULEDESTROY)
 END_EXPORTS
 
 /*
- * The variant configured in sems.conf (module_configure()), else the best for this CPU.
+ * The variant configured in sems.conf (module_configure()): one by name, or auto for the best
+ * for this CPU; else base (the first one built).
  */
 static int g729_load(void)
 {
-    bcg729 = configured ? configured : bcg729_select();
-    INFO("g729: using bcg729 '%s' implementation%s", bcg729->name,
-         configured ? " (configured)" : "");
-    snprintf(module_description, sizeof(module_description), "bcg729: %s build%s",
-             variant_isa(bcg729->name), configured ? ", configured" : "");
+    const char *how = configured ? "configured" : auto_select ? "auto" : "default";
+    bcg729          = configured ? configured : auto_select ? bcg729_select() : bcg729_impls[0];
+    INFO("g729: using bcg729 '%s' implementation (%s)", bcg729->name, how);
+    snprintf(module_description, sizeof(module_description), "bcg729: %s build, %s",
+             variant_isa(bcg729->name), how);
     return 0;
 }
 

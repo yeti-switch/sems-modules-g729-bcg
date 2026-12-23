@@ -11,21 +11,11 @@ add `module "sems-modules-g729-bcg/g729bcg"{}` in the `modules` section in `sems
 the module is installed in `/usr/lib/sems/plug-in/sems-modules-g729-bcg/`, a directory of its own as for
 every codec module package
 
-optional, the codec build, in the module's section (sems with `amci_configure`):
-```
-module "sems-modules-g729-bcg/g729bcg" {
-    implementation = avx2    # base, sse42, avx2: instead of the best one for the CPU
-}
-```
-A build this CPU cannot run, an unknown one or an unknown option stops sems from starting
-(the error is logged).
-
 ## bcg729
 
 [bcg729] 1.1.2 with local optimizations and fixes is in `third_party/bcg729` (git subtree,
 `git diff 24d8436 HEAD:third_party/bcg729` shows the changes, fixes to upstream code are
 described in [bcg729-changes.md](bcg729-changes.md)), linked statically.
-It is built for x86-64, x86-64-v2 and x86-64-v3; the module picks the best one for the CPU unless `implementation` is configured.
 
 `sems-bcg729-bench` measures codec capacity (channels per CPU) on the current machine, see `-h`.
 

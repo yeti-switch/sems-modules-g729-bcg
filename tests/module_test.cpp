@@ -2,7 +2,7 @@
  * The module as sems uses it: g729.cpp built against the sems stub (sems_stub/), driven
  * through its amci exports.
  *
- *  - module_load: automatic selection; each build configured as in sems.conf, invalid ones
+ *  - module_load: base by default, auto the best for the CPU; each build configured as in sems.conf, invalid ones
  *  - encode of every input size, as sems passes after resampling (11.025/22.05 kHz
  *    prompts give partial frames): one 10 byte frame per started 80 samples
  *  - decode of every payload size: output exactly the size sems pre-computes with
@@ -132,8 +132,8 @@ static bool guard_intact(const unsigned char *p, unsigned size)
 }
 
 /*
- * module_load with the build impl configured as in sems.conf (nullptr: nothing configured, the
- * best for the CPU); 1: sems headers without AMCI_CONFIGURE, impl cannot be chosen
+ * module_load with the build impl configured as in sems.conf (nullptr: nothing configured,
+ * base); 1: sems headers without AMCI_CONFIGURE, impl cannot be chosen
  */
 static int load(const char *impl = nullptr)
 {
@@ -147,7 +147,7 @@ static int load(const char *impl = nullptr)
     if (amci_configure(cfg) != 0)
         return -1;
 #else
-    if (impl && strcmp(impl, bcg729_select()->name))
+    if (impl && strcmp(impl, bcg729_impls[0]->name))
         return 1;
 #endif
     return amci_exports.module_load();
@@ -160,12 +160,12 @@ static bool used(const char *name)
 
 static void test_load()
 {
-    const bcg729_impl_t *best = bcg729_select();
+    const bcg729_impl_t *base = bcg729_impls[0];
 
     CHECK(load() == 0 && log_count[L_INFO] == 1 && log_count[L_WARN] == 0 && log_count[L_ERR] == 0,
-          "automatic selection: one INFO line expected");
-    CHECK(used(best->name), "automatic selection: '%s' expected (%s)", best->name, last_log[L_INFO].c_str());
-    check_description(best->name);
+          "default selection: one INFO line expected");
+    CHECK(used(base->name), "default selection: '%s' expected (%s)", base->name, last_log[L_INFO].c_str());
+    check_description(base->name);
 }
 
 static const unsigned MAX_INPUT = 4000;
@@ -208,8 +208,8 @@ static void test_decode(amci_codec_t *c, long h, const char *impl)
 
 /*
  * The module's section in sems.conf (amci_configure, before module_load): implementation selects
- * the build; an unknown or unsupported one, an unknown option or a syntax error fails, with an
- * error logged. Ends with automatic selection again.
+ * the build, auto the best for the CPU, nothing base; an unknown or unsupported one, an unknown
+ * option or a syntax error fails, with an error logged. Ends with the default again.
  */
 static void test_configure(const bcg729_impl_t *best)
 {
@@ -217,9 +217,15 @@ static void test_configure(const bcg729_impl_t *best)
     int errors = log_count[L_ERR];
     CHECK(amci_configure("") == 0 && amci_configure(nullptr) == 0 && log_count[L_ERR] == errors,
           "empty configuration refused");
-    CHECK(amci_exports.module_load() == 0 && last_log[L_INFO].find(best->name) != std::string::npos &&
-              last_log[L_INFO].find("configured") == std::string::npos,
-          "without implementation: '%s' expected (%s)", best->name, last_log[L_INFO].c_str());
+    const bcg729_impl_t *base = bcg729_impls[0];
+    CHECK(amci_exports.module_load() == 0 && used(base->name) &&
+              last_log[L_INFO].find("(default)") != std::string::npos,
+          "without implementation: '%s' expected (%s)", base->name, last_log[L_INFO].c_str());
+
+    CHECK(amci_configure("implementation = auto") == 0 && log_count[L_ERR] == errors, "'auto' refused");
+    CHECK(amci_exports.module_load() == 0 && used(best->name) && last_log[L_INFO].find("(auto)") != std::string::npos,
+          "auto: '%s' expected (%s)", best->name, last_log[L_INFO].c_str());
+    check_description(best->name);
 
     /* every build the CPU runs, configured */
     for (const bcg729_impl_t *const *p = bcg729_impls; *p; p++) {
@@ -234,7 +240,7 @@ static void test_configure(const bcg729_impl_t *best)
     }
 
     /* refused, each with an error */
-    const char *bad[] = { "implementation = avx1024", "implementation = \"\"", "complexity = 2",
+    const char *bad[] = { "implementation = avx1024", "implementation = \"\"", "implementation = AUTO", "complexity = 2",
                           "implementation = avx2 implementation", "implementation = {" };
     for (const char *cfg : bad) {
         errors = log_count[L_ERR];
@@ -249,10 +255,10 @@ static void test_configure(const bcg729_impl_t *best)
               "'%s', not supported by this CPU, accepted", cfg.c_str());
     }
 
-    /* automatic selection again */
-    CHECK(amci_configure("") == 0 && amci_exports.module_load() == 0 &&
-              last_log[L_INFO].find(best->name) != std::string::npos,
-          "back to automatic selection: '%s' expected", best->name);
+    /* default again */
+    CHECK(amci_configure("") == 0 && amci_exports.module_load() == 0 && used(base->name) &&
+              last_log[L_INFO].find("(default)") != std::string::npos,
+          "back to default: '%s' expected", base->name);
 #else
     (void)best;
     printf("sems headers without AMCI_CONFIGURE: configuration not tested\n");
