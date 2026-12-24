@@ -178,34 +178,58 @@ void synthesisFilter(word16_t inputSignal[], word16_t filterCoefficients[], word
 	synthesisFilterLength(inputSignal, filterCoefficients, filteredSignal, L_SUBFRAME);
 }
 
-void synthesisFilterLength(const word16_t inputSignal[], const word16_t filterCoefficients[], word16_t filteredSignal[], int length)
+uint8_t synthesisFilterLength(const word16_t inputSignal[], const word16_t filterCoefficients[], word16_t filteredSignal[], int length)
 {
 	/* The taps on filteredSignal[i-2..i-10] do not depend on the previous output, so
 	 * they are summed as a tree and only the newest tap stays on the per-sample
 	 * dependency chain. The sum is done modulo 2^32, so the result is bit-exact
-	 * with the sequential accumulation of MSU16_16. */
+	 * with the sequential accumulation of MSU16_16.
+	 * The past outputs are kept in registers, as 32 bit values, rotated at each sample: no
+	 * reload of the value just stored nor sign extension on the dependency chain. The output
+	 * almost never saturates: the bounds are checked with a predictable branch, which keeps
+	 * them off the chain, the output of a sample feeding the next one right after the shift. */
 	const word32_t c0 = filterCoefficients[0], c1 = filterCoefficients[1], c2 = filterCoefficients[2],
 		c3 = filterCoefficients[3], c4 = filterCoefficients[4], c5 = filterCoefficients[5],
 		c6 = filterCoefficients[6], c7 = filterCoefficients[7], c8 = filterCoefficients[8],
 		c9 = filterCoefficients[9];
+	word32_t y1 = filteredSignal[-1], y2 = filteredSignal[-2], y3 = filteredSignal[-3], y4 = filteredSignal[-4],
+		y5 = filteredSignal[-5], y6 = filteredSignal[-6], y7 = filteredSignal[-7], y8 = filteredSignal[-8],
+		y9 = filteredSignal[-9], y10 = filteredSignal[-10];
 	int i;
+	uint8_t overflow = 0; /* an output had to be saturated on 16 bits */
 	for (i=0; i<length; i++) {
-		const word16_t *y = &filteredSignal[i];
+		word32_t y0;
 		/* read input before writing output: the filter may run in place */
 		uword32_t acc = (uword32_t)SSHL(inputSignal[i],12); /* acc get the first term of the sum, in Q12 (inputSignal is in Q0)*/
 		uword32_t older =
-			(((uword32_t)(c1*y[-2]) + (uword32_t)(c2*y[-3])) + ((uword32_t)(c3*y[-4]) + (uword32_t)(c4*y[-5]))) +
-			(((uword32_t)(c5*y[-6]) + (uword32_t)(c6*y[-7])) + ((uword32_t)(c7*y[-8]) + (uword32_t)(c8*y[-9]))) +
-			(uword32_t)(c9*y[-10]);
+			(((uword32_t)(c1*y2) + (uword32_t)(c2*y3)) + ((uword32_t)(c3*y4) + (uword32_t)(c4*y5))) +
+			(((uword32_t)(c5*y6) + (uword32_t)(c6*y7)) + ((uword32_t)(c7*y8) + (uword32_t)(c8*y9))) +
+			(uword32_t)(c9*y10);
 		/* everything but the newest tap, with the PSHR rounding constant: PSHR(acc, 12) = (acc + 2048) >> 12 */
 		acc = acc - older + 2048;
 #if defined(__GNUC__)
 		/* keep the compiler from reassociating this sum back into one serial chain with the newest tap */
 		__asm__("" : "+r"(acc));
 #endif
-		acc = acc - (uword32_t)(c0*y[-1]); /* filterCoefficients in Q12 and signal in Q0 -> acc in Q12 */
-		filteredSignal[i] = (word16_t)SATURATE(SHR((word32_t)acc, 12), MAXINT16); /* shift right acc to get it back in Q0 and check overflow on 16 bits */
+		acc = acc - (uword32_t)(c0*y1); /* filterCoefficients in Q12 and signal in Q0 -> acc in Q12 */
+		y0 = SHR((word32_t)acc, 12); /* shift right acc to get it back in Q0 and check overflow on 16 bits */
+#if defined(__GNUC__)
+		if (__builtin_expect((uword32_t)y0 + 32768u > 65535u, 0)) { /* out of [-32768, 32767] */
+			/* keeps the compiler from turning this branch into conditional moves */
+			__asm__ volatile("");
+			overflow = 1;
+			y0 = SATURATE(y0, MAXINT16);
+		}
+#else
+		if (y0 > MAXINT16 || y0 < -MAXINT16-1) {
+			overflow = 1;
+		}
+		y0 = SATURATE(y0, MAXINT16);
+#endif
+		filteredSignal[i] = (word16_t)y0;
+		y10 = y9; y9 = y8; y8 = y7; y7 = y6; y6 = y5; y5 = y4; y4 = y3; y3 = y2; y2 = y1; y1 = y0;
 	}
+	return overflow;
 }
 
 /*****************************************************************************/

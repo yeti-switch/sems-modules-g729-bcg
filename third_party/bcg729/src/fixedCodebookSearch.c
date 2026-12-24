@@ -29,6 +29,7 @@
 /*** local functions ***/
 void computeImpulseResponseCorrelationMatrix(word16_t impulseResponse[], word16_t correlationSignal[], int correlationSignalSign[], word32_t Phi[L_SUBFRAME][L_SUBFRAME]);
 void computePhiDiagonal(int j, word16_t impulseResponse[], word32_t Phi[L_SUBFRAME][L_SUBFRAME], uint16_t PhiScaling, const word32_t signMask[L_SUBFRAME]);
+void computePhiDiagonal64(int j, word16_t impulseResponse[], word32_t Phi[L_SUBFRAME][L_SUBFRAME], uint16_t PhiScaling, const word32_t signMask[L_SUBFRAME]);
 
 /*****************************************************************************/
 /* fixedCodebookSearch: compute fixed codebook parameters (codeword and sign)*/
@@ -160,6 +161,10 @@ void fixedCodebookSearch(word16_t targetSignal[], word16_t impulseResponse[], in
 			m3TrackCorrelationSquare = -1;
 			m3TrackEnergy = 1;
 
+#ifdef BCG729_SIMD_PULSE_SEARCH
+			searchM0M1Pulses(correlationSignal, Phi, mSwitch[mIndex][2], mSwitch[mIndex][3], m2, m3, correlationM2M3Max, energyM2M3Max,
+				&m3TrackCorrelationSquare, &m3TrackEnergy, &m0, &m1);
+#else
 			for (i=mSwitch[mIndex][2]; i<L_SUBFRAME; i+=5) { /* test the 8 possibilities for m0 track */
 				word16_t correlationM2M3M0 = ADD16(correlationM2M3Max, correlationSignal[i]); /* compute correlation with current m0 taking in account the previously selected m2 and m3 */
 				word32_t energyM2M3M0 = ADD32(energyM2M3Max, ADD32(Phi[i][i], ADD32(Phi[i][m2], Phi[i][m3]))); /* add to the previously computed energy the terms of eq59 we can compute with the selected m0: Phi'(m0,m0) + Phi'(m0,m2) + Phi'(m0,m3) */ 
@@ -172,10 +177,11 @@ void fixedCodebookSearch(word16_t targetSignal[], word16_t impulseResponse[], in
 						m3TrackCorrelationSquare = correlationM2M3M0M1Square;
 						m3TrackEnergy = energyM2M3M0M1;
 						m1 = j;
-						m0 = i; 
+						m0 = i;
 					}
 				}
 			}
+#endif
 
 			/* check with currently selected indexes if this one is better */
 			if (MULT32_32(energyMax,m3TrackCorrelationSquare) > MULT32_32(m3TrackEnergy, correlationSquareMax)) {
@@ -312,7 +318,9 @@ void fixedCodebookSearch(word16_t targetSignal[], word16_t impulseResponse[], in
 void computeImpulseResponseCorrelationMatrix(word16_t impulseResponse[], word16_t correlationSignal[], int correlationSignalSign[], word32_t Phi[L_SUBFRAME][L_SUBFRAME])
 {
 	int i,iComp;
-	word32_t acc = 0;
+	word64_t acc = 0;
+	word64_t diagonal[L_SUBFRAME]; /* Phi(x,x) before scaling */
+	int wide = 0; /* the sum of h^2 does not fit on 32 bits */
 	uint16_t PhiScaling = 0;
 	word32_t signMask[L_SUBFRAME]; /* 0 when correlationSignal[i] >= 0, -1 otherwise */
 
@@ -330,22 +338,55 @@ void computeImpulseResponseCorrelationMatrix(word16_t impulseResponse[], word16_
 
 	/* first compute the diagonal Phi(x,x) : Phi(39,39) = h[0]^2 # Phi(38,38) = Phi(39,39)+h[1]^2 */
 	/* this diagonal must be divided by 2 according to spec 3.8.1 eq57 */
+	/* summed on 64 bits: a loud impulse response overflows 32 bits (upstream wrapped) */
 	for (i=0, iComp=L_SUBFRAME-1; i<L_SUBFRAME; i++, iComp--) { /* i in [0..39], iComp in [39..0] */
-		acc = MAC16_16(acc, impulseResponse[i], impulseResponse[i]); /* impulseResponse in Q12 -> acc in Q24 */
-		Phi[iComp][iComp] = SHR(acc,1); /* divide by 2: eq57*/
+		acc = MAC64(acc, impulseResponse[i], impulseResponse[i]); /* impulseResponse in Q12 -> acc in Q24 */
+		diagonal[iComp] = SHR64(acc,1); /* divide by 2: eq57*/
 	}
 
 	/* check for possible overflow: Phi will be summed 10 times, so max Phi (by construction Phi[0][0]*2 is the max of Phi-> 2*Phi[0][0]*10 must be < 0x7fff ffff -> Phi[0][0]< 0x06666666 - otherwise scale Phi)*/
-	if (Phi[0][0]>0x6666666) {
-		PhiScaling = 3 - countLeadingZeros((Phi[0][0]<<1) + 0x3333333); /* complement 0xccccccc adding 0x3333333 to shift by one when max(2*Phi[0][0]) is in 0x0fffffff < max < 0xcccccc */
+	if (diagonal[0] > 0x3fffffff) {
+		/* the sum of h^2 does not fit on 32 bits: shift until the max is in range */
+		word64_t scaledMax = diagonal[0];
+		wide = 1;
+		while (scaledMax > 0x6666666 && PhiScaling < 31) {
+			scaledMax = SHR64(scaledMax, 1);
+			PhiScaling++;
+		}
 		for (i=0; i<L_SUBFRAME; i++) {
-			Phi[i][i] = SHR(Phi[i][i],PhiScaling);
+			Phi[i][i] = (word32_t)SHR64(diagonal[i], PhiScaling);
+		}
+	} else {
+		for (i=0; i<L_SUBFRAME; i++) {
+			Phi[i][i] = (word32_t)diagonal[i];
+		}
+		if (Phi[0][0]>0x6666666) {
+			/* complement 0xccccccc adding 0x3333333 to shift by one when max(2*Phi[0][0]) is in 0x0fffffff < max < 0xcccccc.
+			 * Unsigned: for Phi[0][0] in [0x3e666667, 0x3fffffff] the sum exceeds 31 bits, upstream computed it
+			 * signed and PhiScaling wrapped below 0 (to 65509..65534). 4 - unsignedCountLeadingZeros is
+			 * 3 - countLeadingZeros on the smaller values. */
+			PhiScaling = (uint16_t)(4 - unsignedCountLeadingZeros(((uword32_t)Phi[0][0] << 1) + 0x3333333U));
+			for (i=0; i<L_SUBFRAME; i++) {
+				Phi[i][i] = SHR(Phi[i][i],PhiScaling);
+			}
 		}
 	}
 	
 	/* Compute all diagonals but the 34, 29, 24, 19, 14, 9 and 4, with signs modified according
 	 * to eq56 and duplicated to their symetric part to get easier acces to the matrix elements.
-	 * The diagonal Phi(x,x) keeps its sign: sign(i)*sign(i) = 1 */
+	 * The diagonal Phi(x,x) keeps its sign: sign(i)*sign(i) = 1
+	 * Every partial sum of a diagonal is at most the sum of h^2 (Cauchy-Schwarz): when that sum fits
+	 * on 32 bits, so does each partial sum and the 32 bit accumulation is exact; otherwise the diagonals
+	 * are accumulated on 64 bits. */
+	if (wide) {
+		for (i=0; i<8; i++) {
+			int j;
+			for (j=0; j<4; j++) {
+				computePhiDiagonal64(5*i+j, impulseResponse, Phi, PhiScaling, signMask);
+			}
+		}
+		return;
+	}
 #ifdef BCG729_SIMD_PHI_DIAGONALS
 	{
 		word32_t hReversed[L_SUBFRAME]; /* lane loads use indexes up to 5*7+3 = 38 */
@@ -382,5 +423,20 @@ void computePhiDiagonal(int j, word16_t impulseResponse[], word32_t Phi[L_SUBFRA
 		uword32_t m = (uword32_t)(signMask[i] ^ signMask[j]);
 		acc = MAC16_16(acc, impulseResponse[iComp], impulseResponse[jComp]);
 		Phi[i][j] = Phi[j][i] = (word32_t)((((uword32_t)SHR(acc,PhiScaling)) ^ m) - m);
+	}
+}
+
+/* computePhiDiagonal accumulated on 64 bits, for a sum of h^2 above 32 bits */
+void computePhiDiagonal64(int j, word16_t impulseResponse[], word32_t Phi[L_SUBFRAME][L_SUBFRAME], uint16_t PhiScaling, const word32_t signMask[L_SUBFRAME])
+{
+	word64_t acc = 0;
+	int i=L_SUBFRAME -1;
+	int iComp = 0;
+	int jComp = L_SUBFRAME - 1 - j;
+
+	for (; j>=0; j--, i--, jComp++, iComp++) {
+		uword32_t m = (uword32_t)(signMask[i] ^ signMask[j]);
+		acc = MAC64(acc, impulseResponse[iComp], impulseResponse[jComp]);
+		Phi[i][j] = Phi[j][i] = (word32_t)((((uword32_t)(word32_t)SHR64(acc,PhiScaling)) ^ m) - m);
 	}
 }

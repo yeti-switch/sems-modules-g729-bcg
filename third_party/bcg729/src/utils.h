@@ -95,8 +95,9 @@ void synthesisFilter(word16_t inputSignal[], word16_t filterCoefficients[], word
 /*****************************************************************************/
 void interpolateExcitation(word16_t excitationVector[], int k, int t);
 
-/* synthesisFilter on length values instead of L_SUBFRAME */
-void synthesisFilterLength(const word16_t inputSignal[], const word16_t filterCoefficients[], word16_t filteredSignal[], int length);
+/* synthesisFilter on length values instead of L_SUBFRAME; returns 1 if an output had to be
+ * saturated on 16 bits (an overflow of the filter), 0 otherwise */
+uint8_t synthesisFilterLength(const word16_t inputSignal[], const word16_t filterCoefficients[], word16_t filteredSignal[], int length);
 
 /*****************************************************************************/
 /* correlateVectors : compute the correlations between two vectors of        */
@@ -122,10 +123,11 @@ void correlateVectors (word16_t x[], word16_t y[], word32_t c[]);
 static BCG729_INLINE uint16_t countLeadingZeros(word32_t x)
 {
 	uint16_t leadingZeros = 0;
-	if (x==0) return 31;
-	while (x<(word32_t)0x40000000) {
+	if (x == 0) return 31;
+	if (x < 0) return 0;
+	while (x < (word32_t)0x40000000) {
 		leadingZeros++;
-		x <<=1;
+		x <<= 1;
 	}
 	return leadingZeros;
 }

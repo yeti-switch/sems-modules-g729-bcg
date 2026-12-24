@@ -1,12 +1,14 @@
 /*
  * Encodes a raw 8 kHz s16 pcm file (VAD off) with every bcg729 variant the CPU can
- * run and compares the bitstream with a reference produced by upstream bcg729.
+ * run and compares the bitstream with a reference produced by upstream bcg729 1.1.2
+ * with the fixes of bcg729-changes.md, in plain C (no SIMD).
  *
  * usage: bcg729_bitstream_ref <pcm> <reference bitstream>
  *
- * data/phi_scaling.pcm: a synthetic three-tone signal where the fixed codebook
- * search Phi scaling wraps below zero (PhiScaling 65509..65534), the case where
- * the SIMD diagonal computation once differed from the scalar code.
+ * data/phi_scaling.pcm: a synthetic three-tone signal where Phi(0,0) of the fixed
+ * codebook search reaches [0x3e666667, 0x3fffffff], where upstream PhiScaling wrapped
+ * below zero (65509..65534). data/phi_scaling.bit: upstream 1.1.2 with
+ * BelledonneCommunications/bcg729#26 applied, which computes the scaling unsigned.
  */
 #include "bcg729_dispatch.h"
 

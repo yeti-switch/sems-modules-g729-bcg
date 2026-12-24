@@ -1,12 +1,17 @@
 # bcg729 tests, enabled with -DG729BCG_BUILD_TESTS=ON
 #
-#   bcg729_itu_<v>      ITU-T test vectors through every encoder/decoder block of
-#                       variant <v> (bcg729's own test campaign), must be bit-exact;
+#   bcg729_itu_<v>      bcg729's test patterns (ITU-T inputs, bcg729's own outputs, not ITU
+#                       reference outputs: docs/itu-reference.md) through every encoder/decoder
+#                       block of variant <v> (bcg729's own test campaign), must be identical;
 #                       'plain' is a build without any SIMD code paths
 #   bcg729_variants     all variants must produce output identical to base
 #   bcg729_decoder_lengths  the decoder never reads past the payload length (ASan)
-#   bcg729_bitstream_ref  bitstream identical to upstream bcg729 on inputs that the
-#                       ITU vectors do not cover (data/)
+#   bcg729_bitstream_ref  bitstream identical to upstream bcg729 with the fixes of
+#                       bcg729-changes.md on inputs that the test patterns do not cover (data/)
+#   bcg729_phi_matrix_<v>  fixed codebook Phi matrix and scaling of variant <v> against a
+#                       64 bit computation, on impulse responses the codec inputs do not reach
+#   bcg729_decoderOverflow_<v>, bcg729_encoderTaming_<v>  bcg729 PR #24: decoder LP synthesis
+#                       overflow on a tone change, encoder taming procedure
 #   g729bcg_module      the module as sems calls it: variant selection, encode and
 #                       decode of every input size within the buffers sems allocates
 #
@@ -14,7 +19,7 @@
 
 find_package(Perl REQUIRED)
 
-# ITU-T test vectors used by bcg729 upstream, see third_party/bcg729/test/testCampaignAll.cmake
+# test patterns of bcg729 upstream (ITU-T inputs, bcg729 outputs), see third_party/bcg729/test/testCampaignAll.cmake
 set(PATTERNS_ZIP ${CMAKE_CURRENT_SOURCE_DIR}/bcg729-patterns-v1.1.2.zip)
 set(PATTERNS_SHA256 e63ab0f627946b56d967b220485c7c69d076a469674f14639089fe0770afc9d7)
 set(PATTERNS_DIR ${CMAKE_CURRENT_BINARY_DIR}/patterns)
@@ -28,6 +33,12 @@ if(NOT EXISTS ${PATTERNS_DIR}/.extracted-${PATTERNS_SHA256})
 	file(ARCHIVE_EXTRACT INPUT ${PATTERNS_ZIP} DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 	file(TOUCH ${PATTERNS_DIR}/.extracted-${PATTERNS_SHA256})
 endif()
+# patterns changed by a fix (patterns-update/README.md), over the extracted ones at every configure
+file(GLOB_RECURSE PATTERNS_UPDATE RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/patterns-update
+	${CMAKE_CURRENT_SOURCE_DIR}/patterns-update/*.pattern)
+foreach(f ${PATTERNS_UPDATE})
+	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/patterns-update/${f} ${PATTERNS_DIR}/${f} COPYONLY)
+endforeach()
 
 add_executable(bcg729_impl_supported impl_supported.c)
 target_link_libraries(bcg729_impl_supported bcg729_dispatch)
@@ -77,6 +88,29 @@ foreach(v plain ${BCG729_VARIANTS})
 		RESOURCE_LOCK bcg729_patterns)
 endforeach()
 
+# Phi matrix of the fixed codebook search against a 64 bit computation, every variant, on
+# impulse responses the test patterns do not reach (sum of h^2 over 32 bits, PhiScaling range)
+foreach(v plain ${BCG729_VARIANTS})
+	add_executable(bcg729_phi_matrix_${v} phi_matrix.c)
+	target_link_libraries(bcg729_phi_matrix_${v} bcg729_${v} m)
+	add_test(NAME bcg729_phi_matrix_${v} COMMAND bcg729_phi_matrix_${v} ${v})
+	set_tests_properties(bcg729_phi_matrix_${v} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+
+# bcg729 PR #24 regression tests, every variant: a tone change that drove the decoder into a
+# full-scale limit cycle (decoderOverflowTest), the taming procedure of the encoder (encoderTamingTest)
+foreach(v plain ${BCG729_VARIANTS})
+	foreach(t decoderOverflow encoderTaming)
+		add_executable(bcg729_${t}_${v} ${UPSTREAM_TEST}/src/${t}Test.c)
+		target_include_directories(bcg729_${t}_${v} PRIVATE ${BCG729_DIR}/src ${BCG729_CONFIG_DIR})
+		target_compile_definitions(bcg729_${t}_${v} PRIVATE HAVE_CONFIG_H)
+		target_link_libraries(bcg729_${t}_${v} bcg729_${v} m)
+		add_test(NAME bcg729_${t}_${v} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/run_variant.sh
+			$<TARGET_FILE:bcg729_impl_supported> ${v} $<TARGET_FILE:bcg729_${t}_${v}>)
+		set_tests_properties(bcg729_${t}_${v} PROPERTIES SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
 # payload length handling of the decoder, under AddressSanitizer when available
 # checked per language: C is built with gcc, C++ with clang++, each needs its own runtime
 include(CheckCSourceCompiles)
@@ -121,7 +155,7 @@ endif()
 add_test(NAME g729bcg_module COMMAND g729bcg_module_test)
 set_tests_properties(g729bcg_module PROPERTIES ENVIRONMENT ASAN_OPTIONS=detect_leaks=0)
 
-# bitstream of every variant against upstream bcg729 on inputs the ITU vectors do not reach
+# bitstream of every variant against upstream bcg729 (with our fixes) on inputs the test patterns do not reach
 add_executable(bcg729_bitstream_ref bitstream_ref.c)
 target_link_libraries(bcg729_bitstream_ref bcg729_dispatch)
 add_test(NAME bcg729_bitstream_ref COMMAND bcg729_bitstream_ref

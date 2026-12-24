@@ -42,6 +42,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <cstring>
+#include <new>
 
 #include "bcg729_dispatch.h"
 
@@ -202,13 +203,34 @@ struct G729_codec
     bcg729EncoderChannelContextStruct* enc;
 };
 
+/* sems takes -1 from the codec init as a failure (AMCI), but keeps it as the handle and
+ * passes it to the other functions: neither 0 nor -1 is a codec */
+static inline bool g729_valid(long h_codec)
+{
+    return h_codec != 0 && h_codec != -1;
+}
+
 long g729_create(const char* format_parameters, amci_codec_fmt_info_t* format_description)
 {
     struct G729_codec *codec;
 
-    codec = new struct G729_codec;
+    /* no exception through the C interface: an allocation failure fails this codec only */
+    codec = new (std::nothrow) struct G729_codec;
+    if (!codec) {
+        ERROR("g729: out of memory");
+        return -1;
+    }
     codec->enc = bcg729->initEncoder(G729_ENABLE_VAD);
     codec->dec = bcg729->initDecoder();
+    if (!codec->enc || !codec->dec) {
+        ERROR("g729: out of memory");
+        if (codec->enc)
+            bcg729->closeEncoder(codec->enc);
+        if (codec->dec)
+            bcg729->closeDecoder(codec->dec);
+        delete codec;
+        return -1;
+    }
 
     return (long) codec;
 }
@@ -218,7 +240,7 @@ g729_destroy(long h_codec)
 {
     struct G729_codec *codec = (struct G729_codec *) h_codec;
 
-    if (!h_codec)
+    if (!g729_valid(h_codec))
         return;
 
     bcg729->closeDecoder(codec->dec);
@@ -234,7 +256,7 @@ static int pcm16_2_g729(
     unsigned int x, out_size = 0;
     uint8_t frameSize;
 
-    if (!h_codec)
+    if (!g729_valid(h_codec))
         return -1;
 
     /*if (size % PCM_BYTES_PER_FRAME != 0) {
@@ -276,7 +298,7 @@ static int g729_2_pcm16(
     unsigned int rest = size % G729_BYTES_PER_FRAME;
     unsigned int x, out_size = 0;
 
-    if (!h_codec)
+    if (!g729_valid(h_codec))
         return -1;
 
     for (x = 0; x < frames; x++) {
